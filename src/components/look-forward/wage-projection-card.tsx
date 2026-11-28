@@ -237,24 +237,24 @@ function WagePath({
 	return (
 		<div aria-hidden="true" className="space-y-1 pt-6 pb-6">
 			{/* The whole range is lightly shaded, so the bar never looks empty; the
-			    solid fill only appears for an "after N years" estimate. */}
-			<div className="relative h-3 rounded-full bg-card-blue/25 dark:bg-[var(--dm-brand-yellow)]/30">
-				{after !== undefined && (
+			    solid fill runs to the Typical line (the median) — and reaches the
+			    "after N years" estimate past it, so the estimate marker keeps its
+			    true position between the typical and top earners. */}
+				<div className="relative h-3 rounded-full bg-card-blue/25 dark:bg-[var(--dm-brand-yellow)]/30">
 					<div
 						className="absolute inset-y-0 left-0 rounded-full bg-card-blue motion-safe:transition-[width] motion-safe:duration-500 dark:bg-[var(--dm-brand-yellow)]"
-						style={{ width: at(after) }}
+						style={{ width: at(Math.max(median, after ?? median)) }}
 					/>
-				)}
-				<Marker left={at(median)} label="Typical" position="below" />
-				{after !== undefined && years !== undefined && (
-					<Marker
-						left={at(after)}
-						label={`After ${years} ${yearUnit(years)}`}
-						position="above"
-						strong
-					/>
-				)}
-			</div>
+					<Marker left={at(median)} label="Typical" position="below" />
+					{after !== undefined && years !== undefined && (
+						<Marker
+							left={at(after)}
+							label={`After ${years} ${yearUnit(years)}`}
+							position="above"
+							strong
+						/>
+					)}
+				</div>
 			<div className="flex justify-between text-sm">
 				<span>Starting out</span>
 				<span>Top earners</span>
