@@ -445,8 +445,11 @@ export default function CareerResults({
 
   return (
     <section className="space-y-6 pb-48">
-      {/* Top 3 bar: always at the bottom of the screen */}
-      <div className="fixed bottom-4 left-1/2 z-40 w-[min(56rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border-2 border-green-700 bg-white p-4 text-foreground shadow-xl dark:border-green-400 dark:bg-[var(--dm-card-grey)] sm:bottom-6">
+      {/* Top 3 bar: always at the bottom of the screen. Centered over the
+          content column: from md the 16rem sidebar is on the left, so the
+          center moves 8rem right and the bar gives that width plus a 2rem
+          gutter up, or its left edge slides under the aside. */}
+      <div className="fixed bottom-4 left-1/2 z-40 w-[min(56rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border-2 border-green-700 bg-white p-4 text-foreground shadow-xl dark:border-green-400 dark:bg-[var(--dm-card-grey)] sm:bottom-6 md:left-[calc(50%+8rem)] md:w-[min(56rem,calc(100vw-18rem))]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="font-bold">

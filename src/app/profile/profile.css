@@ -3,15 +3,6 @@
   container-type: inline-size;
 }
 
-/* Release the root max-w-5xl wrapper on the profile route: this page caps
-   its own content at 106rem, and both the 27rem + 1fr panel grid and the
-   skills card's container queries need that range — under 64rem the panel
-   never grows past 28rem, so the skill list stays one 370px column beside
-   dead space no matter how wide the window is. */
-body:has(header[data-profile-route="true"]) > div.flex.flex-1 > main > div {
-  max-width: none;
-}
-
 @container profile-selection-layout (width >= 56rem) {
   .profile-panels-container {
     grid-template-columns: 27rem minmax(28rem, 1fr);

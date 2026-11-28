@@ -48,33 +48,6 @@ html[data-font="dyslexic"] .profile-skill-selection-card [data-slot="card-header
   max-width: 100%;
   overflow-x: hidden;
   width: 100%;
-  /* Stable, thin scrollbar: the overlay scrollbar shifting the whole column
-     sideways half a row made the list jump as buttons hydrated in. */
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-}
-
-/* A wide panel grows the card and splits the skill list into columns, so
-   the section uses its share of the page instead of a 370px column beside
-   dead space (profile/page.tsx stretches the panel in the 56rem layout).
-   Thresholds fit two / three 370px columns plus the grid's 12px gap and
-   padding, the card's 24px padding and a stable scrollbar gutter. */
-@container profile-skill-selection-panel (width >= 52rem) {
-  .profile-skill-selection-card {
-    max-width: 100%;
-  }
-  .skills-grid-scrollbar {
-    grid-template-columns: repeat(2, minmax(0, var(--skill-w)));
-  }
-  .skills-grid-scrollbar > button {
-    width: 100%;
-  }
-}
-
-@container profile-skill-selection-panel (width >= 76rem) {
-  .skills-grid-scrollbar {
-    grid-template-columns: repeat(3, minmax(0, var(--skill-w)));
-  }
 }
 
 @container profile-selection-layout (width >= 56rem) {

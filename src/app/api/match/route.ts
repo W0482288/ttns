@@ -89,7 +89,7 @@ export async function POST(request: Request) {
 
   // Rank all matching occupations once, so the saved career's current rank
   // is known even when it falls outside the initially requested top ten.
-  const allMatches = matchCareers(uniqueSkills, alpha, Number.MAX_SAFE_INTEGER);
+  const allMatches = await matchCareers(uniqueSkills, alpha, Number.MAX_SAFE_INTEGER);
   const selectedIndex = body.selectedCareerCode
     ? allMatches.findIndex((match) => match.code === body.selectedCareerCode)
     : -1;

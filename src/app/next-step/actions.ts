@@ -6,6 +6,7 @@ import {
   outlookCode,
   type OutlookRecord,
 } from "@/lib/career-summary";
+import { loadJobOutlookRecords } from "@/lib/job-outlook-data";
 
 // Team 5 — The Next Step. job_outlook.json is 45 MB, so it stays on the
 // server: /next-step asks for the Nova Scotia records of the user's Top 3
@@ -16,14 +17,14 @@ import {
 // is "use client", so on the server its exports are client references.
 const MAX_CODES = 4;
 
-// Loaded on first use, shared per server process: importing the 45 MB
-// dataset eagerly would pay its parse cost on every cold start of the
-// server action, and bloat the route bundle for requests that may ask
-// for nothing.
+// Loaded on first use, shared per server process: job_outlook.json is
+// 45 MB, and importing it eagerly (or even with import(), which still puts
+// it in this route's compile graph) pays for the whole file when the server
+// action needs a handful of Nova Scotia records. See job-outlook-data.ts.
 let nsOutlookByCode: Promise<Map<string, OutlookRecord>> | undefined;
 
 function novaScotiaByCode(): Promise<Map<string, OutlookRecord>> {
-  nsOutlookByCode ??= import("@/data/job_outlook.json").then((jobOutlookData) => {
+  nsOutlookByCode ??= loadJobOutlookRecords().then((jobOutlookData) => {
     const records = Array.isArray(jobOutlookData) ? (jobOutlookData as OutlookRecord[]) : [];
     return new Map(
       records

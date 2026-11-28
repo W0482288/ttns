@@ -55,7 +55,10 @@ export default function NextStepsList({
             No recommendations available yet
           </h3>
           <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
-            We do not have specific suggestions for this selection yet.
+            The curated recommendation records only cover some career codes
+            yet, and they don&apos;t include this one — so there&apos;s no
+            step set to compare your skills against. The labeled guidance
+            below applies to any career.
           </p>
           <div className="mx-auto mt-5 max-w-lg text-left text-sm text-foreground">
             <p className="font-semibold">General guidance — not verified career requirements</p>

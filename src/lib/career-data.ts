@@ -3,7 +3,8 @@ import "server-only";
 import occupations from "@/data/occupations.json";
 import skillToOccupation from "@/data/skillToOccupation.json";
 import wages from "@/data/wages.json";
-import jobOutlookData from "@/data/job_outlook.json";
+
+import { loadJobOutlookRecords } from "@/lib/job-outlook-data";
 
 
 interface JobOutlook {
@@ -17,9 +18,35 @@ interface JobOutlook {
   lang: string;
 }
 
-const jobOutlook: JobOutlook[] = Array.isArray(jobOutlookData)
-  ? (jobOutlookData as JobOutlook[])
-  : [];
+// job_outlook.json is 45 MB, so it loads on first use instead of at module
+// evaluation: compiling and parsing it eagerly made the match API's first
+// request (dev's route compile, a cold start in production) seconds slower,
+// and grew the bundle for one lookup. Only English province-wide Nova Scotia
+// records (economic region code 1200) are kept, indexed by NOC code.
+let outlookByCodePromise: Promise<Map<string, JobOutlook>> | undefined;
+
+function novaScotiaOutlookByCode(): Promise<Map<string, JobOutlook>> {
+  outlookByCodePromise ??= loadJobOutlookRecords().then((jobOutlookData) => {
+    const records: JobOutlook[] = Array.isArray(jobOutlookData)
+      ? (jobOutlookData as JobOutlook[])
+      : [];
+    return new Map(
+      records
+        .filter(
+          (item) =>
+            item.province === "NS" &&
+            item.economicRegionCode === "1200" &&
+            item.lang === "EN",
+        )
+        .map((item) => [item.nocCode.replace(/^NOC_/, ""), item]),
+    );
+  });
+  // A load failure is retried on the next request.
+  outlookByCodePromise.catch(() => {
+    outlookByCodePromise = undefined;
+  });
+  return outlookByCodePromise;
+}
 
 import type {
   CareerMatch,
@@ -43,22 +70,6 @@ const mappingByCode = new Map(
 // Index wages by occupation code.
 const wageByCode = new Map(
   wages.map((item) => [item.code, item]),
-);
-
-// Only use English Nova Scotia outlook records.
-// Province-wide economic region code: 1200.
-const outlookByCode = new Map(
-  jobOutlook
-    .filter(
-      (item) =>
-        item.province === "NS" &&
-        item.economicRegionCode === "1200" &&
-        item.lang === "EN",
-    )
-    .map((item) => [
-      item.nocCode.replace(/^NOC_/, ""),
-      item,
-    ]),
 );
 
 // Preserve the lookup from your earlier lessons.
@@ -199,17 +210,20 @@ function buildRationale(
   );
 }
 
-// Rank all occupations and return up to the requested number.
-export function matchCareers(
+// Rank all occupations and return up to the requested number. Async only
+// for the 45 MB outlook dataset's lazy load; the matching itself stays in
+// one synchronous pass.
+export async function matchCareers(
   userSkills: string[],
   alpha = 0.3,
   limit = 10,
-): CareerMatch[] {
+): Promise<CareerMatch[]> {
   const selected = [...new Set(userSkills)];
 
   if (selected.length === 0) return [];
 
   const results: CareerMatch[] = [];
+  const outlookByCode = await novaScotiaOutlookByCode();
 
   for (const career of careerList) {
     const mapping = mappingByCode.get(career.code);
