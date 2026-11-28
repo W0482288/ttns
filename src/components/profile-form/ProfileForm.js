@@ -31,6 +31,8 @@ const steps = [
   { key: "review", title: "Review your profile" },
 ];
 const reviewStep = steps.length - 1;
+const wrappingActionButtonClass =
+  "h-auto min-h-9 min-w-0 max-w-full w-fit shrink whitespace-normal text-center leading-tight";
 
 /**
  * @param {Object} props
@@ -187,6 +189,7 @@ export default function ProfileForm({ onSubmittedChange, initialValues }) {
             {/* value is a percentage. The **:data-[slot=...] classes restyle the
                 track and indicator inside Progress: yellow bar on a light track. */}
             <Progress
+              aria-label={`Profile progress: step ${currentStep + 1} of ${steps.length}`}
               value={((currentStep + 1) / steps.length) * 100}
               className="mt-2 **:data-[slot=progress-indicator]:bg-secondary **:data-[slot=progress-track]:h-1.5 **:data-[slot=progress-track]:bg-white/20"
             />
@@ -229,25 +232,37 @@ export default function ProfileForm({ onSubmittedChange, initialValues }) {
           the submit button to it. */}
       <CardFooter className="justify-between bg-white text-foreground dark:bg-[var(--dm-card-grey)]">
         {submitted ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="lg" onClick={viewProfile}>
-              View my profile
-            </Button>
-            <Button type="button" variant="ghost" size="lg" onClick={startOver}>
+          <div className="flex w-full flex-nowrap items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="lg"
+              onClick={startOver}
+              className={wrappingActionButtonClass}
+            >
               Start another profile
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              onClick={viewProfile}
+              className={`${wrappingActionButtonClass} ml-auto`}
+            >
+              View my profile
             </Button>
           </div>
         ) : (
           <>
             {/* DEV TOOL — left out of production builds, same as the
                 "Reset journey" button. */}
-            <div className="flex items-center gap-1">
+            <div className="flex min-w-0 items-center gap-1">
               {process.env.NODE_ENV !== "production" && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   onClick={fillForDev}
+                  className="h-auto min-h-7 min-w-0 max-w-full w-fit shrink whitespace-normal text-center leading-tight"
                 >
                   Autofill (dev)
                 </Button>
@@ -262,7 +277,12 @@ export default function ProfileForm({ onSubmittedChange, initialValues }) {
                 Back
               </Button>
             </div>
-            <Button type="submit" form="profile-form" size="lg">
+            <Button
+              type="submit"
+              form="profile-form"
+              size="lg"
+              className={wrappingActionButtonClass}
+            >
               {nextLabel}
             </Button>
           </>

@@ -110,14 +110,18 @@ export async function proxy(request: NextRequest) {
 }
 
 // Config ensures page routes and the /api routes stay behind the login while
-// static files, images, and internal Next.js assets bypass it. The browser
-// sends the same Basic credentials with the app's own fetch() calls, so the
-// pages' /api requests keep working once someone has logged in. The image
-// optimizer (_next/image) internally fetches the source file from public/, so
-// public assets must be excluded here or that fetch gets 401'd and the
-// optimized image fails with "internal response is invalid".
+// static files, images, robots.txt, and internal Next.js assets bypass it.
+// The /api routes are gated on purpose: POST /api/match and POST /api/steps
+// otherwise hand out match and recommendation data without a login. The
+// browser sends the same Basic credentials with the app's own fetch() calls,
+// so the pages' /api requests keep working once someone has logged in. The
+// image optimizer (_next/image) internally fetches the source file from
+// public/, so public assets must be excluded here or that fetch gets 401'd
+// and the optimized image fails with "internal response is invalid".
+// robots.txt is exempt too, so crawlers can read it (the routes it lists
+// still answer 401 for them).
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:webp|svg|png|jpe?g|gif|avif|ico)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|robots.txt|.*\\.(?:webp|svg|png|jpe?g|gif|avif|ico)$).*)',
   ],
 };

@@ -2,8 +2,6 @@
 // updates on client navigation.
 "use client";
 
-import { useEffect } from "react";
-
 import ProfileForm from "@/components/profile-form/ProfileForm";
 import { JourneyStepPage } from "@/components/journey-step-page";
 import { UserSkillSelection } from "@/components/skill-selection";
@@ -11,6 +9,7 @@ import { markStepComplete, useJourneyProgress } from "@/lib/journey-progress";
 import {
   Card,
 } from "@/components/ui/card";
+import "./profile.css";
 
 // Journey step 1: personal information and current skills are completed
 // together on this page — the multi-step form in one card, the skill panel
@@ -27,25 +26,15 @@ import {
 export default function ProfilePage() {
   const { journey } = useJourneyProgress();
 
-  // Marks <html> while this page is showing, for the fixed-height layout in
-  // globals.css. Next keeps a visited page mounted but hidden after you leave
-  // it, so a body:has(.profile-selection-layout) rule kept matching on later
-  // pages and locked their height; React runs this cleanup when the page is
-  // hidden, so the attribute (and the layout) goes with it.
-  useEffect(() => {
-    document.documentElement.dataset.profileLayout = "";
-    return () => {
-      delete document.documentElement.dataset.profileLayout;
-    };
-  }, []);
-
   return (
     <JourneyStepPage
       pageId="profile"
       nextHref="/current-pathways"
       description="Tell us a bit about yourself and where you are in your career."
       showContinue={false}
-      contentClassName="profile-selection-layout w-full max-w-[106rem]"
+      // mx-auto: the root wrapper is released (profile.css), so the page
+      // centers its own 106rem cap.
+      contentClassName="profile-selection-layout mx-auto w-full max-w-[106rem]"
     >
       <div className="profile-panels-container grid grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] items-start gap-4">
         <ProfileForm
