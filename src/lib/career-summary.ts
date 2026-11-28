@@ -686,9 +686,13 @@ const dollars = (n: number) =>
 export function moveImpact(move: NextMove): string[] {
 	const lines: string[] = [];
 	if (move.scoreToday !== undefined && move.scoreAfter !== undefined) {
+		// A sub-rounding-point gain (true projections can produce 0.04)
+		// would read "up 0" beside two identical displayed scores, so it
+		// counts as no change.
+		const gain = move.gain !== undefined && formatScore(move.gain) !== "0" ? move.gain : undefined;
 		lines.push(
-			move.gain
-				? `Match ${move.scoreToday} → ${move.scoreAfter}, up ${formatScore(move.gain)}`
+			gain !== undefined
+				? `Match ${move.scoreToday} → ${move.scoreAfter}, up ${formatScore(gain)}`
 				: `Match ${move.scoreToday}, no change from this plan`,
 		);
 	}

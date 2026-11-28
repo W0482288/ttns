@@ -192,11 +192,17 @@ function NextStepSummary() {
   const top = leadCode
     ? getCareerSummary(leadCode, journey.savedMatches, records)
     : undefined;
-  // The Top 3 picks other than the lead, numbered as they were picked.
-  const others = codes.flatMap((code, index) => {
+  // The Top 3 picks other than the lead, numbered as they were picked —
+  // by their original position in topCareerCodes, not the surviving list's
+  // index, so a stale middle pick doesn't renumber the ones after it.
+  const pickNumbers = new Map(
+    (journey.topCareerCodes ?? []).map((code, index) => [code, index + 1]),
+  );
+  const others = codes.flatMap((code) => {
     if (code === top?.code) return [];
     const summary = getCareerSummary(code, journey.savedMatches, records);
-    return summary ? [{ summary, pickNumber: index + 1 }] : [];
+    const pickNumber = pickNumbers.get(code);
+    return summary && pickNumber ? [{ summary, pickNumber }] : [];
   });
 
   const plan = path ? journey.lookForward?.scenario : undefined;
