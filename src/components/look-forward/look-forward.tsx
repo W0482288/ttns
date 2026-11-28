@@ -14,6 +14,7 @@ import {
 	estimateWageAfterYears,
 	findWage,
 	medianAnnualWage,
+	joinWords,
 	labelRanks,
 	pickWageCareer,
 	projectedPaths,
@@ -149,16 +150,28 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker }: Loo
 	function select(next: Scenario) {
 		setSelectedKey(scenarioKey(next));
 		const nextRows = pathRows(next);
+		// Careers tied at #1 are announced as a tie, like the summary strip
+		// shows, so no one career is presented as ahead.
+		const tiedTop = nextRows.filter((row) => row.rank === 1);
+		const singleTop = tiedTop.length === 1 ? tiedTop[0] : undefined;
 		const parts = [`Projection updated: ${describeScenario(next)}.`];
 		// "New #1" only when #1 actually moved; an unchanged top isn't news.
 		if (nextRows[0] && nextRows[0].careerId !== todayRows[0]?.careerId) {
-			parts.push(`New #1: ${careerTitle(nextRows[0].careerId)}.`);
+			parts.push(
+				singleTop
+					? `New #1: ${careerTitle(singleTop.careerId)}.`
+					: `Tied #1: ${joinWords(tiedTop.map((row) => careerTitle(row.careerId)))}.`,
+			);
 		}
 		const nextWage = pickWageCareer(todayRows, nextRows, chosenCareer)?.careerId;
 		if (nextWage && nextWage !== wageCareer) parts.push(wageSentence(nextWage));
-		if ((next.kind === "add-experience" || next.kind === "combined") && nextRows[0]) {
-			const estimate = afterYearsText(nextRows[0].careerId, next.years);
-			if (estimate) parts.push(`${careerTitle(nextRows[0].careerId)}: ${estimate}.`);
+		if (next.kind === "add-experience" || next.kind === "combined") {
+			// A tie gets one estimate per career, each naming its career; no tie
+			// gets the one #1's estimate.
+			for (const top of singleTop ? [singleTop] : tiedTop) {
+				const estimate = afterYearsText(top.careerId, next.years);
+				if (estimate) parts.push(`${careerTitle(top.careerId)}: ${estimate}.`);
+			}
 		}
 		// Includes the scenario so switching back and forth re-announces.
 		setAnnouncement(parts.join(" "));
@@ -227,7 +240,10 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker }: Loo
 							}
 							wage={
 								scenario && todayTop
-									? summaryWage(todayTop.careerId, rows, chosenCareer, years)
+									? // Falls back to the career the wage card already shows
+										// (pickWageCareer's default), so the tile never asks for
+										// a selection the list has already made.
+										summaryWage(todayTop.careerId, rows, chosenCareer ?? wageCareer, years)
 									: undefined
 							}
 							years={years}

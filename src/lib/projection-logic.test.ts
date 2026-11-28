@@ -685,7 +685,7 @@ describe("projectOutcomes: do all three", () => {
 			userSkills: JOURNEY_SKILLS,
 		});
 		assert.equal(none.reason, "Education and 1 year's experience; it doesn't use this skill.");
-		assert.equal(describeScenario(all(["A", "B"], 5)), "Learn A, B · Finish a diploma · 5 years experience");
+		assert.equal(describeScenario(all(["A", "B"], 5)), "Learn A and B · Finish a diploma · 5 years experience");
 	});
 });
 
@@ -855,8 +855,10 @@ describe("ties and today's #1", () => {
 			[
 				{ careerId: "24skills", rank: 1, tied: false, previousRank: 2 },
 				{ careerId: "32120", rank: 2, tied: false, previousRank: 3 },
-				// 77.826 and 77.778 both show as 77.8.
+				// 77.826 and 77.778 both show as 77.8; the appended leader keeps
+				// its tie partner on screen.
 				{ careerId: "82031", rank: 3, tied: true, previousRank: 1 },
+				{ careerId: "27skills", rank: 3, tied: true, previousRank: 4 },
 			],
 		);
 		// With a top 3, both careers tied at #3 are listed.
@@ -867,6 +869,42 @@ describe("ties and today's #1", () => {
 				["32120", 2, false],
 				["82031", 3, true],
 				["27skills", 3, true],
+			],
+		);
+	});
+
+	it("brings today's #1's tie group along when it drops out of the top N", () => {
+		// Today's #1 falls below the top and ties with c (55.35 and 55.42 both
+		// show 55.4); the appended leader keeps its tie partner on screen.
+		const current = [
+			{ careerId: "a", score: 80 },
+			{ careerId: "b", score: 30 },
+			{ careerId: "c", score: 20 },
+		];
+		const drop = (careerId: string, score: number): ProjectedOutcome => ({
+			careerId,
+			score,
+			currentScore: 80,
+			scenario: { kind: "gain-skill", skill: "Digital Literacy" },
+			scoreShift: score - 80,
+			reason: "",
+		});
+		const projected = [drop("b", 60), drop("c", 55.42), drop("a", 55.35)];
+		assert.deepEqual(
+			projectedPaths(current, projected, 1).map((p) => [p.careerId, p.rank, p.tied]),
+			[
+				["b", 1, false],
+				["c", 2, true],
+				["a", 2, true],
+			],
+		);
+		// No tie below the top still appends just the leader.
+		const untied = [drop("b", 60), drop("a", 55.35), drop("c", 55.2)];
+		assert.deepEqual(
+			projectedPaths(current, untied, 1).map((p) => [p.careerId, p.rank, p.tied]),
+			[
+				["b", 1, false],
+				["a", 2, false],
 			],
 		);
 	});
