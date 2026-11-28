@@ -29,7 +29,9 @@ export function CountUp({ to, from = 0, ms = 900 }: { to: string; from?: number;
     const tick = (now: number) => {
       const t = Math.min(1, (now - start) / ms);
       const eased = 1 - (1 - t) ** 3;
-      setShown(from + (target - from) * eased);
+      // The eased last frame can land 1 ulp short of the target; snapping
+      // ends the counting state (the real text is the only visible text).
+      setShown(t >= 1 ? target : from + (target - from) * eased);
       if (t < 1) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);

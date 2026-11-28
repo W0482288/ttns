@@ -142,11 +142,10 @@ function parse(raw: string | null): JourneyState {
 }
 
 // Saved skills to learn: only real skills (src/data/skills.json), no
-// repeats, at most MAX_SKILL_PICKS. Edited or out-of-date saved data could
-// otherwise show "Learn Juggling, Negotiating, Negotiating, …".
+// repeats, no blank or edited text. Not capped here: a journey saved before
+// picks were capped keeps what it saved, and the updated-pathways dialog
+// shows only the cap and warns it will drop the rest (hiddenPicks).
 const KNOWN_SKILLS = new Set<string>(skillsData);
-// Mirrors MAX_SKILL_PICKS in src/lib/projection-logic.ts.
-const MAX_SKILL_PICKS = 3;
 // Mirrors EXPERIENCE_YEAR_CHOICES in src/components/look-forward/scenario-picker.tsx.
 const EXPERIENCE_YEARS: readonly number[] = [1, 2, 5];
 
@@ -158,7 +157,7 @@ function cleanSkills(raw: readonly unknown[]): string[] {
         .map((skill) => skill.trim())
         .filter((skill) => KNOWN_SKILLS.has(skill)),
     ),
-  ].slice(0, MAX_SKILL_PICKS);
+  ];
 }
 
 function isYearChoice(value: unknown): value is number {
