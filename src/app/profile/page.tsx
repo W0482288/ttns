@@ -32,9 +32,7 @@ export default function ProfilePage() {
       nextHref="/current-pathways"
       description="Tell us a bit about yourself and where you are in your career."
       showContinue={false}
-      // mx-auto: the root wrapper is released (profile.css), so the page
-      // centers its own 106rem cap.
-      contentClassName="profile-selection-layout mx-auto w-full max-w-[106rem]"
+      contentClassName="profile-selection-layout w-full max-w-[106rem]"
     >
       <div className="profile-panels-container grid grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] items-start gap-4">
         <ProfileForm
