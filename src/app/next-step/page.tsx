@@ -11,6 +11,25 @@ import type { NextStep } from "@/types/outcomes";
 
 type Result = { key: string; steps: NextStep[]; error?: string };
 
+// When the request itself fails but a retry might have a chance to work.
+const TRANSIENT_ERROR = "Please try again later or return to your career matches.";
+
+// How long to wait for POST /api/steps before giving up; a hung connection
+// would otherwise keep the loading notice up forever, because the
+// AbortController only fires on request changes and unmount.
+const REQUEST_TIMEOUT_MS = 15_000;
+
+// The 400 body's error string (src/lib/next-steps-validation.ts), or
+// undefined when the body isn't JSON or carries no message.
+async function errorDetail(response: Response): Promise<string | undefined> {
+  try {
+    const body = await response.json();
+    return typeof body.error === "string" && body.error.trim() ? body.error : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export default function NextStepPage() {
   const { journey, hydrated } = useJourneyProgress();
   const [skillsComplete, setSkillsComplete] = useState(false);
@@ -36,7 +55,16 @@ export default function NextStepPage() {
     if (!requestKey) return;
     const key = requestKey;
     const controller = new AbortController();
+    // The timeout aborts through the same controller; the flag lets the catch
+    // tell it from the cleanup's abort (page left, request re-run).
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+
     async function load() {
+      let error: string | undefined;
       try {
         const response = await fetch("/api/steps", {
           method: "POST",
@@ -44,18 +72,33 @@ export default function NextStepPage() {
           body: key,
           signal: controller.signal,
         });
-        if (!response.ok) throw new Error("Request failed");
-        const data: { steps?: unknown } = await response.json();
-        if (!Array.isArray(data.steps)) throw new Error("Invalid response");
-        if (!controller.signal.aborted) setResult({ key, steps: data.steps });
-      } catch {
-        if (!controller.signal.aborted) {
-          setResult({ key, steps: [], error: "Please try again later or return to your career matches." });
+        if (controller.signal.aborted) return;
+        if (!response.ok) {
+          // A 400 names the problem (e.g. "profile.name is too long."), which
+          // a retry can't fix, so it isn't shown as a transient failure.
+          // 500s may be transient, so they keep the generic wording.
+          const detail = response.status === 400 ? await errorDetail(response) : undefined;
+          error = detail ?? TRANSIENT_ERROR;
+        } else {
+          const data: { steps?: unknown } = await response.json();
+          if (!Array.isArray(data.steps)) throw new Error("Invalid response");
+          if (!controller.signal.aborted) setResult({ key, steps: data.steps });
+          return;
         }
+      } catch {
+        if (controller.signal.aborted) {
+          if (!timedOut) return; // the cleanup aborted it; nobody is listening
+        }
+        error = TRANSIENT_ERROR;
       }
+      setResult({ key, steps: [], error });
     }
+
     void load();
-    return () => controller.abort();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [requestKey]);
 
   const selected = journey.savedMatches?.find((match) => match.code === journey.selectedCareerCode);
