@@ -1,23 +1,21 @@
 // Team 5 logic for calculating outcome shifts
 //
-// Status (updated 2026-11-26):
+// Status (2026-11-12, for the halfway team switch):
 // Done
-//   - Wage data from Job Bank (src/data/wages.json): findWage,
-//     medianAnnualWage, estimateWageAfterYears, medianWageChange; plus
-//     findCareerById and createOutcomeShift from the earlier work.
-//   - Look Forward: projectOutcomes(current, scenario, options) for the five
-//     scenarios — the suggested skill, the user's own picks (up to three),
-//     finish an education step, add experience, and "do all three" — with
-//     tie-aware ranking, wording helpers, the default scenarios, the
-//     /updated-pathways ones (buildScenarios takes the user's picks), and
-//     toCareerMatches for Team 6.
+//   - Wage projection: findCareerById, createWageProjection, createOutcomeShift.
+//   - Look Forward: projectOutcomes(current, scenario, options) for three
+//     scenarios (gain a skill, finish an education step, add experience),
+//     each with a score shift and a one-line reason. Plus ranking, wording
+//     helpers, default scenarios, and toCareerMatches for Team 6.
 //   - Tests: src/lib/projection-logic.test.ts (pnpm run test:projection).
 // Left
 //   - Import Team 4's DEFAULT_ALPHA once it is exported; MATCH_ALPHA mirrors
-//     it until then. The projections instead read the weight each match was
-//     scored with (scoredAlpha), so MATCH_ALPHA is only a fallback.
+//     it until then. Skill projections read the weight each match was scored
+//     with, so MATCH_ALPHA is only a fallback.
 //   - Agree a real rule for education and experience. EDUCATION_GAP_SHARE and
 //     EXPERIENCE_GAP_SHARE_PER_YEAR are placeholders, not research figures.
+//   - Let the user choose which skill to gain (today it suggests the skill
+//     missing from the most matches).
 // Hand-off notes: src/components/look-forward/README.md
 
 import careersData from "../data/careers.json";
@@ -28,6 +26,7 @@ import type {
 	OutcomeShift,
 	ProjectedOutcome,
 	Scenario,
+	WageProjection,
 } from "@/types/outcomes";
 
 const careers = careersData as Career[];
@@ -117,6 +116,35 @@ export function medianWageChange(fromId: string, toId: string): number | undefin
 export function findCareerById(careerId: string): Career | undefined {
 	return careers.find((career) => career.id === careerId);
 }
+
+export function createWageProjection(
+	careerId: string,
+	currentWage?: number,
+): WageProjection | undefined {
+	const career = findCareerById(careerId);
+
+	if (career?.medianWage === undefined) {
+		return undefined;
+	}
+
+	const validCurrentWage =
+		typeof currentWage === "number" &&
+		Number.isFinite(currentWage) &&
+		currentWage >= 0
+			? currentWage
+			: undefined;
+
+	return {
+		currentWage: validCurrentWage,
+		projectedWage: career.medianWage,
+		delta:
+			validCurrentWage !== undefined
+				? career.medianWage - validCurrentWage
+				: undefined,
+		periodLabel: "per year",
+	};
+}
+
 
 export function createOutcomeShift(
 	careerId: string,
@@ -588,6 +616,21 @@ export function describeShift(scoreShift: number): {
 		: { direction: "down", text: `Down ${size} ${unit}` };
 }
 
+export function describeRankChange(
+	rank: number,
+	previousRank: number | undefined,
+	limit: number = TOP_MATCH_COUNT,
+): string {
+	if (previousRank === undefined || previousRank > limit) {
+		return previousRank === undefined
+			? `New to your top ${limit}`
+			: `New to your top ${limit}, up from #${previousRank}`;
+	}
+	if (previousRank > rank) return `Moved up from #${previousRank}`;
+	if (previousRank < rank) return `Moved down from #${previousRank}`;
+	return `Still #${rank}`;
+}
+
 export function describeScenario(scenario: Scenario): string {
 	switch (scenario.kind) {
 		case "gain-skill":
@@ -602,7 +645,7 @@ export function describeScenario(scenario: Scenario): string {
 			return [
 				scenario.skills.length > 0 ? `Learn ${joinWords(scenario.skills)}` : undefined,
 				`Finish ${scenario.step.trim() || "an education step"}`,
-				`${scenario.years} ${yearUnit(scenario.years)} experience`,
+				`${scenario.years} ${yearUnit(scenario.years)} of experience`,
 			]
 				.filter(Boolean)
 				.join(" · ");
@@ -736,8 +779,7 @@ export interface WageCareer {
 // - Shows `selectedId` while it's in the list on screen, otherwise the #1
 //   (projected with a change selected, today's without).
 // - The projected #1, when it isn't today's #1: compared with today's #1.
-// - Any other career, with a change selected: compared with the projected
-//   #1, as today's when the change didn't move the top spot.
+// - Any other career, with a change selected: compared with the projected #1.
 // - No change selected, or the #1 itself with nothing above it moved: no
 //   comparison.
 // - Careers tied at #1: compared with today's #1 (see labelRanks).
@@ -770,17 +812,13 @@ export function pickWageCareer(
 			? { careerId }
 			: { careerId, comparedWith: today.careerId, comparedAs: "today" };
 	}
-	// The change didn't move the top spot, so the only #1 is still today's;
-	// "your new #1" would name a career that never changed.
-	return newTop === today.careerId
-		? { careerId, comparedWith: today.careerId, comparedAs: "today" }
-		: { careerId, comparedWith: newTop, comparedAs: "new" };
+	return { careerId, comparedWith: newTop, comparedAs: "new" };
 }
 
 export interface SummaryWage {
-	// The career both lines of the tile describe; undefined when careers are
-	// tied at #1 and the user hasn't selected one yet.
+	// The career both lines of the tile describe: the one the wage card shows.
 	careerId?: string;
+	// True when careers are tied at the projected #1.
 	tied: boolean;
 	// Its yearly median against today's #1.
 	change?: number;
@@ -788,25 +826,24 @@ export interface SummaryWage {
 	afterYears?: WageEstimate;
 }
 
-// The summary's wage tile: the projected #1, or with a tie at #1 the career
-// selected in Step 3 (none until one is). Callers may pass the fallback
-// pickWageCareer already shows in the card, so the tile never asks for a
-// selection the list has made. The headline and the "after N years" line
-// always come from this one career.
+// The summary's wage tile. It always describes the career the wage card is
+// showing (pickWageCareer's careerId): the row picked automatically on the
+// first change, or the row the user selected, in every change including
+// Add experience. Falls back to the projected #1 when that career isn't
+// listed. The headline and the "after N years" line come from this one
+// career.
 export function summaryWage(
 	todayId: string,
 	projectedTop: readonly CareerMatch[],
-	selectedId?: string | null,
+	shownId?: string | null,
 	years?: number,
 ): SummaryWage | undefined {
 	if (projectedTop.length === 0) return undefined;
 	const tied = labelRanks(projectedTop.slice(0, 2))[0].tied;
-	const careerId = tied
-		? selectedId && projectedTop.some((match) => match.careerId === selectedId)
-			? selectedId
-			: undefined
-		: projectedTop[0].careerId;
-	if (!careerId) return { tied };
+	const careerId =
+		shownId && projectedTop.some((match) => match.careerId === shownId)
+			? shownId
+			: projectedTop[0].careerId;
 	return {
 		careerId,
 		tied,

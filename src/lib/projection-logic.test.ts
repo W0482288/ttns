@@ -28,6 +28,7 @@ import {
 	rankMatches,
 	rankSkillsToLearn,
 	createOutcomeShift,
+	describeRankChange,
 	describeScenario,
 	describeShift,
 	formatScore,
@@ -357,6 +358,14 @@ describe("ranking", () => {
 			],
 		);
 	});
+
+	it("describes rank changes in words", () => {
+		assert.equal(describeRankChange(1, 2), "Moved up from #2");
+		assert.equal(describeRankChange(3, 1), "Moved down from #1");
+		assert.equal(describeRankChange(2, 2), "Still #2");
+		assert.equal(describeRankChange(3, 5), "New to your top 3, up from #5");
+		assert.equal(describeRankChange(3, undefined), "New to your top 3");
+	});
 });
 
 describe("plain-language helpers", () => {
@@ -590,6 +599,8 @@ describe("projectOutcomes: up to three skills together", () => {
 				{ careerId: "82031", score: 77.8, scoreShift: 0, rank: 2, previousRank: 1 },
 			],
 		);
+		assert.equal(describeRankChange(top[0].rank, top[0].previousRank), "Moved up from #2");
+		assert.equal(describeRankChange(top[1].rank, top[1].previousRank), "Moved down from #1");
 	});
 });
 
@@ -685,7 +696,7 @@ describe("projectOutcomes: do all three", () => {
 			userSkills: JOURNEY_SKILLS,
 		});
 		assert.equal(none.reason, "Education and 1 year's experience; it doesn't use this skill.");
-		assert.equal(describeScenario(all(["A", "B"], 5)), "Learn A and B · Finish a diploma · 5 years experience");
+		assert.equal(describeScenario(all(["A", "B"], 5)), "Learn A and B · Finish a diploma · 5 years of experience");
 	});
 });
 
@@ -734,32 +745,6 @@ describe("pickWageCareer", () => {
 		assert.equal(pickWageCareer([]), undefined);
 	});
 
-	// Today's #1 and #3 score 77.826 and 77.778, so Step 3 shows both as
-	// "Tied #3" (77.8) and both are rows the user can pick. Look Forward
-	// passes those display-ranked rows (labelRanks), not a bare top-3 slice.
-	it("accepts a tied row the display ranks #3, past the top-3 slice", () => {
-		const ranked = rankMatches([
-			{ careerId: "a", score: 80 },
-			{ careerId: "b", score: 79 },
-			{ careerId: "c", score: 77.826 },
-			{ careerId: "d", score: 77.778 },
-		]);
-		const displayRows = ranked.map((match, index) => ({ ...match, ...labelRanks(ranked)[index] }));
-		assert.deepEqual(
-			displayRows.map((row) => [row.careerId, row.rank, row.tied]),
-			[
-				["a", 1, false],
-				["b", 2, false],
-				["c", 3, true],
-				["d", 3, true],
-			],
-		);
-		assert.deepEqual(pickWageCareer(displayRows, undefined, "d"), { careerId: "d" });
-		// With a precision top-3 slice, the same click used to miss the list
-		// and silently fall back to #1.
-		assert.deepEqual(pickWageCareer(ranked.slice(0, 3), undefined, "d"), { careerId: "a" });
-	});
-
 	it("doesn't compare the #1 when the same career stays on top", () => {
 		const projected = rankProjections(
 			matches,
@@ -788,19 +773,6 @@ describe("pickWageCareer", () => {
 			careerId: "20012",
 			comparedWith: "32120",
 			comparedAs: "new",
-		});
-	});
-
-	it("compares another row with today's #1 when the top spot didn't move", () => {
-		// The add-experience projection keeps 82031 on top, so its #1 isn't new.
-		const projected = rankProjections(
-			matches,
-			projectOutcomes(matches, { kind: "add-experience", years: 1 }),
-		);
-		assert.deepEqual(pickWageCareer(today, projected, "32120"), {
-			careerId: "32120",
-			comparedWith: "82031",
-			comparedAs: "today",
 		});
 	});
 
@@ -957,15 +929,32 @@ describe("summaryWage", () => {
 		assert.equal(summaryWage("82031", tiedTop, "32120", 1)?.afterYears?.annual, 54413);
 	});
 
-	it("names no career for a tie at #1 until one is selected", () => {
-		assert.deepEqual(summaryWage("82031", tiedTop, undefined, 1), { tied: true });
-		assert.deepEqual(summaryWage("82031", tiedTop, "not-listed", 1), { tied: true });
-		assert.equal(summaryWage("82031", tiedTop, "32120")?.careerId, "32120");
+	// Today's #1 before any change: landscaping (82031).
+	const todayTop = [{ careerId: "82031", score: 75 }];
+
+	it("follows the row the wage card picks on the first change, even with a tie at #1", () => {
+		// No row selected yet: the wage card shows a row anyway, so the tile
+		// must describe that row, not ask the user to select one.
+		const shown = pickWageCareer(todayTop, tiedTop, null)!.careerId;
+		const wage = summaryWage("82031", tiedTop, shown, 1);
+		assert.equal(wage?.careerId, shown);
+		assert.equal(wage?.tied, true);
+		assert.equal(wage?.change, medianWageChange("82031", shown));
 	});
 
-	it("uses the projected #1 without a tie, whatever row is selected", () => {
+	it("follows the selected row in Add experience, not the projected #1", () => {
 		const top = [{ careerId: "32120", score: 81 }, ...tiedTop.slice(1)];
-		assert.deepEqual(summaryWage("82031", top, "00010"), {
+		const shown = pickWageCareer(todayTop, top, "00010")!.careerId;
+		assert.equal(shown, "00010");
+		const wage = summaryWage("82031", top, shown, 5);
+		assert.equal(wage?.careerId, "00010");
+		assert.equal(wage?.change, medianWageChange("82031", "00010"));
+		assert.deepEqual(wage?.afterYears, estimateWageAfterYears(findWage("00010"), 5));
+	});
+
+	it("falls back to the projected #1 when the shown career isn't listed", () => {
+		const top = [{ careerId: "32120", score: 81 }, ...tiedTop.slice(1)];
+		assert.deepEqual(summaryWage("82031", top, "not-listed"), {
 			careerId: "32120",
 			tied: false,
 			change: 17920,

@@ -23,7 +23,7 @@ flowchart LR
     D["Team 6: 12 recommendation records"]:::implemented
     A["Team 6: recommendation algorithm"]:::implemented
     O["Team 6: NextStep array output"]:::contract
-    F["Frontend integration: Next Step page"]:::implemented
+    F["Frontend integration: Next Step page"]:::planned
     U["Identity and skill/interest ID rules: unresolved"]:::decision
     C["Confirmed request: CareerMatch array and UserProfile"]:::contract
 
@@ -48,8 +48,9 @@ flowchart LR
 Legend: **implemented** — Team 6 code exists;
 **external** — data or code owned outside Team 6; **planned** — integration
 not wired; **contract** — shared interface already defined; **decision** —
-mapping or ownership remains unresolved. The Next Step page sends an assembled
-request for the first selected current career.
+mapping or ownership remains unresolved. No page calls `POST /api/steps` yet:
+the Next Step page ranks its moves locally from the user's journey, and the
+guest ID helper (`ensureGuestJourneyId`) has no caller yet.
 
 ## Phase 1 — Integration compatibility
 
@@ -68,9 +69,11 @@ request for the first selected current career.
 - **Completion criteria:** verified contracts and IDs; focused simulated-match
   tests; unchanged API contract; documented mapping decisions and ownership.
   Implement a pure adapter only when its required identifier rules are known.
-- **Status:** the Next Step page uses both adapters with a browser-local guest
-  ID, explicit local label identifiers and the first selected current career.
-  API and shared types remain unchanged; production identity decisions remain.
+- **Status:** `buildStepsRequest` and `toStepsMatches` hold their rules in
+  tests, but no page calls `POST /api/steps` yet — the Next Step page ranks
+  its moves locally from the user's journey, and the browser-local guest ID
+  helper (`ensureGuestJourneyId`) has no caller yet. API and shared types
+  remain unchanged; production identity decisions remain.
 
 The main-branch `COMP-CHECKLIST.md` reinforces clear, predictable inputs and
 outputs, agreed shared structures, realistic tests, maintainability, and a
