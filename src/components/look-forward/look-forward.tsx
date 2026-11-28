@@ -91,15 +91,18 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 	);
 	const scenario = options.find((option) => scenarioKey(option) === selectedKey);
 	const picks = skillPicker?.picks ?? [];
-	const currentTop = rankMatches(matches).slice(0, TOP_MATCH_COUNT);
+	// Today's display-ranked rows with ties kept (the rows Step 3 shows), so
+	// pickWageCareer accepts every row the list renders, even one tied at #3
+	// that the plain top-3 slice would cut.
+	const todayRows = pathRows(undefined);
 	const rows = pathRows(scenario);
-	const wage = pickWageCareer(currentTop, scenario ? rows : undefined, chosenCareer);
+	const wage = pickWageCareer(todayRows, scenario ? rows : undefined, chosenCareer);
 	const wageCareer = wage?.careerId;
 	const wageRow = rows.find((row) => row.careerId === wageCareer);
-	const todayTop = currentTop[0];
+	const todayTop = todayRows[0];
 	const projectedTop = scenario ? rows[0] : undefined;
 	// Careers sharing #1, so the summary doesn't name one as ahead.
-	const todayTiedTop = pathRows(undefined).filter((row) => row.rank === 1);
+	const todayTiedTop = todayRows.filter((row) => row.rank === 1);
 	const projectedTiedTop = scenario ? rows.filter((row) => row.rank === 1) : [];
 	const years =
 		scenario?.kind === "add-experience" || scenario?.kind === "combined"
@@ -191,7 +194,7 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 					: `Tied #1: ${joinWords(tiedTop.map((row) => careerTitle(row.careerId)))}.`,
 			);
 		}
-		const nextWage = pickWageCareer(currentTop, nextRows, chosenCareer)?.careerId;
+		const nextWage = pickWageCareer(todayRows, nextRows, chosenCareer)?.careerId;
 		if (nextWage && nextWage !== wageCareer) parts.push(wageSentence(nextWage));
 		if (next.kind === "add-experience" || next.kind === "combined") {
 			// A tie gets one estimate per career, each naming its career; no tie
@@ -249,7 +252,7 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 				</p>
 			</header>
 
-			{currentTop.length === 0 ? (
+			{todayRows.length === 0 ? (
 				<EmptyState />
 			) : (
 				<>

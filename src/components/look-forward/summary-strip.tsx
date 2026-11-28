@@ -107,13 +107,13 @@ export function SummaryStrip({
 						</span>
 					</>
 				) : (
-					"Pick a change in Step 2"
+					"Pick a change above"
 				)}
 			</Tile>
 
 			<Tile term="Median wage change vs today's #1">
 				{!projected || !wage?.careerId ? (
-					"Pick a change in Step 2"
+					"Pick a change above"
 				) : (
 					<>
 						{/* The same text size as the other tiles; only the dollar
