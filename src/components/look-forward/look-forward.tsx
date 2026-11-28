@@ -51,6 +51,9 @@ export interface LookForwardProps {
 	skillPicker?: {
 		skills: readonly SkillToLearn[];
 		picks: readonly string[];
+		// Saved picks the cap keeps off the page, so saving doesn't drop them
+		// without a word.
+		hiddenPicks?: number;
 		onChange: (picks: string[]) => void;
 	};
 	// Keeps the user's choice across visits: `saved` restores the selected
@@ -276,6 +279,7 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 								skills={skillPicker.skills}
 								matchCount={matches.length}
 								picks={picks}
+								hiddenPicks={skillPicker.hiddenPicks ?? 0}
 								onSave={changePicks}
 							/>
 						</Step>
