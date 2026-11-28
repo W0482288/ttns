@@ -199,8 +199,11 @@ export function PrintablePlan({ plan }: { plan: PrintPlan }) {
             <>
               <div className="pp-range" aria-hidden="true">
                 <span className="pp-range-line" />
-                {[0, median, 100].map((left) => (
-                  <span key={left} className="pp-tick" style={{ left: `${left}%` }} />
+                {/* Keyed by index, not position: the median tick can land on
+                    an endpoint (the figures can round to the same value), and
+                    equal positions would reuse a key. */}
+                {[0, median, 100].map((left, index) => (
+                  <span key={index} className="pp-tick" style={{ left: `${left}%` }} />
                 ))}
               </div>
               <ul className="pp-pay">

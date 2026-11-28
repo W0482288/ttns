@@ -518,7 +518,10 @@ export function educationPhrase(rawStep: string): string {
 	if (/^high school$/i.test(step)) return "high school";
 	const rest = step.slice(1);
 	const phrase = rest === rest.toLowerCase() ? step.toLowerCase() : step;
-	return `${/^[aeiou]/i.test(phrase) ? "an" : "a"} ${phrase}`;
+	// Vowel letters take "an", except the ones that begin with a /y/
+	// consonant sound — the free-text degree often starts with one:
+	// "University certificate" is "a university certificate", not "an".
+	return `${/^[aeiou]/i.test(phrase) && !/^(uni|eu|one)/i.test(phrase) ? "an" : "a"} ${phrase}`;
 }
 
 // When a "Do all three" plan's skills don't count for this career, the

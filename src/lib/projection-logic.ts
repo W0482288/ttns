@@ -426,7 +426,7 @@ function projectExperience(match: CareerMatch, years: number): Projection {
 }
 
 // "A", "A and B", "A, B and C".
-function joinWords(words: readonly string[]): string {
+export function joinWords(words: readonly string[]): string {
 	return words.length <= 2
 		? words.join(" and ")
 		: `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
@@ -558,8 +558,10 @@ export interface PathEntry extends RankedProjection {
 }
 
 // The projected top N with tie-aware ranks (every career sharing rank N
-// included, so a tie is never cut in half), plus today's #1 at its new rank
-// when it has dropped below that, so the user can see where it went.
+// included, so a tie is never cut in half), plus today's #1 — with any
+// careers it is tied with — at its new rank when it has dropped below that,
+// so the user can see where it went. No row shows "Tied #N" with no partner
+// on screen.
 export function projectedPaths(
 	current: readonly CareerMatch[],
 	projected: readonly ProjectedOutcome[],
@@ -571,7 +573,10 @@ export function projectedPaths(
 	const todayTop = rankMatches(current)[0]?.careerId;
 	const top = entries.filter((entry) => entry.rank <= limit);
 	const leader = entries.find((entry) => entry.careerId === todayTop);
-	return leader && !top.includes(leader) ? [...top, leader] : top;
+	if (!leader || top.includes(leader)) return top;
+	// A tied leader brings its whole tie group: everyone sharing its rank is
+	// already out of the top together.
+	return [...top, ...entries.filter((entry) => entry.rank === leader.rank)];
 }
 
 // The projected top N, each with its rank before and after the scenario.
@@ -638,7 +643,7 @@ export function describeScenario(scenario: Scenario): string {
 			return `Add ${scenario.years} ${yearUnit(scenario.years)} of experience`;
 		case "combined":
 			return [
-				scenario.skills.length > 0 ? `Learn ${scenario.skills.join(", ")}` : undefined,
+				scenario.skills.length > 0 ? `Learn ${joinWords(scenario.skills)}` : undefined,
 				`Finish ${scenario.step.trim() || "an education step"}`,
 				`${scenario.years} ${yearUnit(scenario.years)} of experience`,
 			]

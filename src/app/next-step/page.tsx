@@ -28,7 +28,7 @@ import {
   type TrendItem,
   type WageFigure,
 } from "@/lib/career-summary";
-import { useJourneyProgress } from "@/lib/journey-progress";
+import { markStepComplete, useJourneyProgress } from "@/lib/journey-progress";
 import { findCareerById } from "@/lib/projection-logic";
 import type { CareerMatch } from "@/types/careers";
 
@@ -178,6 +178,15 @@ function NextStepSummary() {
 
   const plan = path ? journey.lookForward?.scenario : undefined;
   const degree = journey.profile?.education?.degree;
+
+  // Reaching the page with a summary finishes the step: the page has no
+  // JourneyStepPage Continue to mark it (the "Save my plan" card replaces
+  // it), so completion isn't left permanently undone. Idempotent; keyed on
+  // the code, not the state objects, so re-renders don't write again.
+  const topCode = top?.code;
+  useEffect(() => {
+    if (topCode) markStepComplete("next-step");
+  }, [topCode]);
   const moves = top
     ? rankNextMoves({
         careerCode: top.code,
@@ -249,7 +258,7 @@ function NextStepSummary() {
       {top ? (
         <>
           <div id={SECTIONS.path.id} className="space-y-2">
-            <Banner intro={intro} summary={top} path={path} />
+            <Banner intro={intro} summary={top} path={path} outlookStatus={outlookStatus} />
             {/* The footer credits Unsplash "unless stated otherwise", so the
                 banner's source is stated here. Full foreground colour, not
                 muted, so it stays readable. */}
@@ -281,7 +290,7 @@ function NextStepSummary() {
             degree={degree}
             className={cardClass}
           />
-          {others.length > 0 && <OtherPicks picks={others} />}
+          {others.length > 0 && <OtherPicks picks={others} outlookStatus={outlookStatus} />}
         </>
       ) : (
         <NoPicks />
@@ -358,11 +367,15 @@ function Banner({
   intro,
   summary,
   path,
+  outlookStatus,
 }: {
   intro: string;
   summary: CareerSummary;
   // The change chosen on /updated-pathways; without one, the #1 pick.
   path?: PathSummary;
+  // Loading and errors are said, not shown as "Not published", which the
+  // outlook may still have (see the outlook card).
+  outlookStatus: OutlookStatus;
 }) {
   const headingId = useId();
   const name = careerName(summary);
@@ -481,7 +494,11 @@ function Banner({
             </StatChip>
           )}
           <StatChip term="Nova Scotia outlook">
-            {summary.outlook ?? "Not published"}
+            {outlookStatus === "loading"
+              ? "Loading..."
+              : outlookStatus === "error"
+                ? "Couldn't load"
+                : (summary.outlook ?? "Not published")}
           </StatChip>
         </dl>
 
@@ -619,7 +636,9 @@ function OutlookCard({
         <p>
           {status === "loading"
             ? "Loading the outlook ..."
-            : "Job Bank hasn't published an outlook for this career in Nova Scotia."}
+            : status === "error"
+              ? "We couldn't load the outlook just now. Try reloading the page."
+              : "Job Bank hasn't published an outlook for this career in Nova Scotia."}
         </p>
       )}
 
@@ -634,7 +653,7 @@ function OutlookCard({
             <p className="text-sm">Published {formatDate(summary.outlookReleaseDate)}.</p>
           )}
           {status === "loading" && outlook && <p>Loading employment trends ...</p>}
-          {status === "error" && (
+          {status === "error" && outlook !== undefined && (
             <p>We couldn&apos;t load the employment trends just now. Try reloading the page.</p>
           )}
           {summary.trends && (
@@ -871,8 +890,11 @@ function SkillsInProgress({
 // Top 3 picks other than the career the page leads with, numbered as picked.
 function OtherPicks({
   picks,
+  outlookStatus,
 }: {
   picks: { summary: CareerSummary; pickNumber: number }[];
+  // Said rather than a false "Not published" while loading or failed.
+  outlookStatus: OutlookStatus;
 }) {
   return (
     <SectionCard title="Your other picks" id={SECTIONS.others.id}>
@@ -895,7 +917,11 @@ function OtherPicks({
                   {typical ? `${formatCurrency(typical.yearly)}/yr` : "Not published"}
                 </OtherPickFact>
                 <OtherPickFact term="Nova Scotia outlook">
-                  {summary.outlook ?? "Not published"}
+                  {outlookStatus === "loading"
+                    ? "Loading..."
+                    : outlookStatus === "error"
+                      ? "Couldn't load"
+                      : (summary.outlook ?? "Not published")}
                 </OtherPickFact>
               </dl>
               {summary.jobBankUrl && (
