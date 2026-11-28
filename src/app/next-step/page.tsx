@@ -7,6 +7,7 @@ import { Check, Minus } from "lucide-react";
 
 import { JourneyStepPage } from "@/components/journey-step-page";
 import { NextStepRecommendations } from "@/components/next-steps/NextStepRecommendations";
+import NextStepsList from "@/components/next-steps/NextStepsList";
 import { formatCurrency } from "@/components/look-forward/wage-projection-card";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,9 +29,11 @@ import {
   type TrendItem,
   type WageFigure,
 } from "@/lib/career-summary";
-import { markStepComplete, useJourneyProgress } from "@/lib/journey-progress";
+import { ensureGuestJourneyId, markStepComplete, useJourneyProgress } from "@/lib/journey-progress";
+import { buildStepsRequest } from "@/lib/profile-adapter";
 import { findCareerById } from "@/lib/projection-logic";
 import type { CareerMatch } from "@/types/careers";
+import type { NextStep } from "@/types/outcomes";
 
 import { FinishCard } from "@/components/next-step/finish-card";
 import { CountUp, useParallax } from "@/components/next-step/motion";
@@ -49,6 +52,25 @@ import {
 } from "@/components/next-step/scale";
 
 import { getNovaScotiaOutlooks } from "./actions";
+
+// When the API's request itself fails but a retry might have a chance to
+// work (network, a busy server).
+const TRANSIENT_ERROR = "Please try again later or return to your career matches.";
+
+// How long to wait for POST /api/steps before giving up; a hung connection
+// would otherwise keep the loading state up forever.
+const REQUEST_TIMEOUT_MS = 15_000;
+
+// The 400 body's error string (src/lib/next-steps-validation.ts), or
+// undefined when the body isn't JSON or carries no message.
+async function errorDetail(response: Response): Promise<string | undefined> {
+  try {
+    const body = await response.json();
+    return typeof body.error === "string" && body.error.trim() ? body.error : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // Journey step 4 (Team 5). Wraps up the journey: a banner with the path
 // chosen on Updated Pathways (or the #1 Top-3 pick) and quick facts, then
@@ -108,6 +130,7 @@ const SECTIONS = {
   skills: { id: "your-skills", label: "Skills" },
   working: { id: "skills-in-progress", label: "Working on" },
   moves: { id: "next-moves", label: "Next moves" },
+  api: { id: "recommended-steps", label: "Recommended next steps" },
   others: { id: "other-picks", label: "Other picks" },
   finish: { id: "finish", label: "Save or start again" },
 } as const;
@@ -187,6 +210,82 @@ function NextStepSummary() {
   useEffect(() => {
     if (topCode) markStepComplete("next-step");
   }, [topCode]);
+
+  // Team 6's recommendations: the #1 Top 3 pick's request to /api/steps. The
+  // guest ID is made first, so the request isn't null on the first pass;
+  // buildStepsRequest keeps the skill picks and the projections out of it.
+  const [skillsComplete, setSkillsComplete] = useState(false);
+  useEffect(() => {
+    if (journey.profile && !journey.guestId) ensureGuestJourneyId();
+  }, [journey.profile, journey.guestId]);
+  const request = buildStepsRequest({
+    guestId: journey.guestId,
+    selectedCareerCode: journey.selectedCareerCode,
+    savedMatches: journey.savedMatches,
+    savedSkills: journey.savedSkills,
+    profile: journey.profile,
+    skillsComplete,
+  });
+  // A primitive key prevents unrelated renders from repeating the request.
+  const requestKey = request ? JSON.stringify(request) : null;
+  // The request's career: always the #1 Top 3 pick, not the plan path.
+  const apiTitle = findCareerById(journey.selectedCareerCode ?? "")?.title
+    ?? (journey.selectedCareerCode ? `NOC ${journey.selectedCareerCode}` : "");
+  const [stepsResult, setStepsResult] = useState<{
+    key: string;
+    steps: NextStep[];
+    error?: string;
+  }>();
+  useEffect(() => {
+    if (!requestKey) return;
+    const key = requestKey;
+    const controller = new AbortController();
+    // The timeout aborts through the same controller; the flag lets the
+    // catch tell it from the cleanup's abort (page left, request re-run).
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+
+    async function load() {
+      let error: string | undefined;
+      try {
+        const response = await fetch("/api/steps", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: key,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (!response.ok) {
+          // A 400 names the problem (e.g. "profile.name is too long."), which
+          // a retry can't fix, so it isn't shown as a transient failure.
+          // 500s may be transient, so they keep the generic wording.
+          const detail = response.status === 400 ? await errorDetail(response) : undefined;
+          error = detail ?? TRANSIENT_ERROR;
+        } else {
+          const data: { steps?: unknown } = await response.json();
+          if (!Array.isArray(data.steps)) throw new Error("Invalid response");
+          if (!controller.signal.aborted)
+            setStepsResult({ key, steps: data.steps as NextStep[] });
+          return;
+        }
+      } catch {
+        if (controller.signal.aborted) {
+          if (!timedOut) return; // the cleanup aborted it; nobody is listening
+        }
+        error = TRANSIENT_ERROR;
+      }
+      setStepsResult({ key, steps: [], error });
+    }
+
+    void load();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [requestKey]);
   const moves = top
     ? rankNextMoves({
         careerCode: top.code,
@@ -246,6 +345,7 @@ function NextStepSummary() {
         SECTIONS.skills,
         SECTIONS.working,
         ...(hasMoves ? [SECTIONS.moves] : []),
+        ...(request ? [SECTIONS.api] : []),
         ...(others.length > 0 ? [SECTIONS.others] : []),
         SECTIONS.finish,
       ]
@@ -290,6 +390,43 @@ function NextStepSummary() {
             degree={degree}
             className={cardClass}
           />
+          {/* Team 6's recommendations from POST /api/steps: the #1 Top 3
+              pick's saved match and the profile, rendered with Team 6's
+              loading, error and empty states. The checkbox keeps the skills
+              the confirmation hasn't verified out of the request, so Team 6
+              treats them as unknown (they only enter the ranking once
+              confirmed). Below Your next moves: these are the pick's
+              dataset-backed steps; the moves above are ranked projections. */}
+          {request && (
+            <div id={SECTIONS.api.id} className="space-y-3">
+              <label className="flex items-start gap-3 rounded-lg border bg-background p-4 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={skillsComplete}
+                  onChange={(event) => setSkillsComplete(event.target.checked)}
+                />
+                <span>
+                  My selected skills include all the skills I have from the
+                  available list. Use them to suggest skills to develop.
+                  Without this confirmation, missing skills are treated as
+                  unknown.
+                </span>
+              </label>
+              <NextStepsList
+                steps={stepsResult?.key === requestKey ? stepsResult.steps : []}
+                isLoading={!requestKey || !stepsResult || stepsResult.key !== requestKey}
+                error={
+                  requestKey && stepsResult?.key === requestKey
+                    ? (stepsResult.error ?? null)
+                    : null
+                }
+                title={`Recommended next steps for ${apiTitle}`}
+                description={`From Team 6's recommendation records for your #1 pick (NOC ${journey.selectedCareerCode}), based on the match it holds today.`}
+              />
+            </div>
+          )}
+
           {others.length > 0 && <OtherPicks picks={others} outlookStatus={outlookStatus} />}
         </>
       ) : (

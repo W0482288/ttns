@@ -51,16 +51,18 @@ recommendation data; they do not call the matching API.
 ## Application integration
 
 The journey runs from Profile to Skills, Current Pathways, Updated Pathways and
-Next Step. The final page does not call `POST /api/steps` yet: it ranks its
-next moves locally from the user's journey (`rankNextMoves` in
-`src/lib/career-summary.ts`), rendered with Team 6's `NextStepCard`. The page
-shows loading, error and empty states for the data it does fetch. Wiring the
-page to `POST /api/steps` remains the planned integration.
+Next Step. The final page calls `POST /api/steps` with `buildStepsRequest`'s
+request — the first selected current career, a browser-local guest ID, and the
+profile's skills and interests, which stay out of the request until the page's
+skills checkbox confirms them — and renders its actual `NextStep` fields with
+`NextStepsList`'s loading, error and empty states; an empty result shows
+explicitly labeled general guidance, not career qualifications. The page also
+ranks the Look Forward plan and its projections locally ("Your next moves");
+that list is Team 5's and is separate from the API response.
 
 `buildStepsRequest` uses `toStepsMatches` and sends only the first selected
 career's saved **current** match. NOC codes remain exact strings. Projected
 scores and the user's other choices are not silently mixed into the request.
-It is covered by tests; no page calls it yet.
 The page requires the saved profile and selected match and links back when
 missing. Team 4 needs no additional recommendation dataset or custom API.
 
