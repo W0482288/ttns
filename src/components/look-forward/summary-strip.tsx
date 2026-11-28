@@ -57,7 +57,9 @@ export function SummaryStrip({
 		wage?.careerId !== undefined && (wage.tied || wage.careerId !== projected?.careerId);
 
 	return (
-		<dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+		// Two tiles a row: four across squeezes the career names into tall
+		// narrow columns (the strip is data, not a dashboard).
+		<dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 			<Tile term="Skills you're adding">
 				<span className="block text-xl font-bold">
 					{picks.length} of {MAX_SKILL_PICKS}

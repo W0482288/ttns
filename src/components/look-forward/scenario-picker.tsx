@@ -59,7 +59,7 @@ export function ScenarioPicker({
 			<FieldLegend className="sr-only">{legend}</FieldLegend>
 
 			{/* One column on phones, 2x2 on tablets, four across on desktop. */}
-			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				{scenarios.map((scenario) => {
 					const key = scenarioKey(scenario);
 					const selected = selectedKey === key;

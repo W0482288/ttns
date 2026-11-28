@@ -31,7 +31,7 @@ import type { LookForwardChoice } from "@/lib/journey-progress";
 import type { Scenario } from "@/types/outcomes";
 
 import { careerTitle, PathList, rankText, type PathRow } from "./match-list";
-import { CARD, EYEBROW, H3, MEASURE, PAGE_STACK } from "@/components/next-step/scale";
+import { CARD, H3, MEASURE, PAGE_STACK } from "@/components/next-step/scale";
 
 import { ScenarioPicker } from "./scenario-picker";
 import { SkillPickerDialog } from "./skill-picker-dialog";
@@ -66,7 +66,6 @@ export interface LookForwardProps {
 }
 
 export function LookForward({ matches, userSkills, scenarios, skillPicker, choice }: LookForwardProps) {
-	const headingId = useId();
 	const saved = choice?.saved;
 	// Selection is stored by key, not index, so it can't silently point at a
 	// different scenario if the props change; a vanished one clears it.
@@ -237,26 +236,15 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 	}
 
 	return (
-		<section aria-labelledby={headingId} className={`${PAGE_STACK} ${MEASURE}`}>
-			<header className="relative overflow-hidden rounded-2xl bg-card-blue px-5 py-6 text-white sm:px-8 sm:py-8">
-				<div
-					aria-hidden="true"
-					className="absolute inset-y-0 right-0 w-3 bg-brand-yellow sm:w-4"
-				/>
-				<p className={`${EYEBROW} text-brand-yellow`}>Look Forward</p>
-				<h2 id={headingId} className="mt-1 text-2xl font-bold text-balance sm:text-3xl">
-					What if you took one more step?
-				</h2>
-				<p className="mt-2 max-w-prose text-base text-white">
-					Try a change and see how your top career matches would move.
-				</p>
-			</header>
-
+		// Named, not labelled: the page's h1 ("Updated Pathways") is the
+		// section's heading visually, and this component's own heading stays
+		// out so it doesn't add a second style of page header to the journey.
+		<section aria-label="Look Forward" className={`${PAGE_STACK} ${MEASURE}`}>
 			{todayRows.length === 0 ? (
 				<EmptyState />
 			) : (
 				<>
-					<section aria-label="At a glance" className={CARD}>
+					<section aria-label="At a glance">
 						<SummaryStrip
 							picks={picks}
 							today={todayTop}
@@ -339,10 +327,13 @@ function rankLine(row: PathRow): string {
 	return `#${row.previousRank} today → ${now} after this change`;
 }
 
+// Steps read as headings on the page, like Current Pathways: only data
+// (tiles, option tiles, career rows, the wage card) carries a border, so
+// the journey isn't boxes inside boxes.
 function Step({ title, children }: { title: string; children: ReactNode }) {
 	const id = useId();
 	return (
-		<section aria-labelledby={id} className={CARD}>
+		<section aria-labelledby={id} className="space-y-3">
 			<h3 id={id} className={H3}>
 				{title}
 			</h3>
