@@ -538,6 +538,12 @@ function Banner({
         width={BANNER_IMAGE.width}
         height={BANNER_IMAGE.height}
         sizes="(min-width: 1024px) 896px, 100vw"
+        // Unoptimized on purpose: the optimizer's /_next/image pipeline
+        // needs sharp at runtime, which worked locally but failed on the
+        // renderer (Render). This banner is decorative — the browser gets
+        // the 79 KB raw webp instead, the same static response every host
+        // serves from public/ without any image tooling.
+        unoptimized
         // Eager: it's the page's Largest Contentful Paint, and Next warns
         // (the dev overlay's "1 Issue") when that image is lazy.
         loading="eager"
