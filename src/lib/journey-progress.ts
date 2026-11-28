@@ -15,6 +15,8 @@ export const MAX_TOP_CAREERS = 3;
 // way savedSkills does.
 export interface JourneyState {
   completed: JourneyStepId[];
+  // A pseudonymous browser-local journey identifier, not an account ID.
+  guestId?: string;
   savedSkills?: string[];
   // The submitted profile form values, grouped by step key, e.g.
   // { personal: { firstName, lastName }, skills: { ... }, ... }.
@@ -58,6 +60,11 @@ function parse(raw: string | null): JourneyState {
           typeof id === "string" && complete.has(id as JourneyStepId),
       ),
     };
+    if (typeof parsed.guestId === "string" && parsed.guestId.trim()) {
+      // Trimmed, so a padded value from a bad writer can't be stored and sent
+      // verbatim to POST /api/steps as profile.id.
+      state.guestId = parsed.guestId.trim();
+    }
     if (Array.isArray(parsed.savedSkills)) {
       state.savedSkills = parsed.savedSkills.map(String);
     }
@@ -196,6 +203,36 @@ export function saveSkills(skills: string[]) {
 // The page's Continue button marks the step complete, so this doesn't.
 export function saveProfile(profile: ProfileData) {
   writeState({ ...readState(), profile });
+}
+
+// Called at the integration boundary, including for journeys saved before this
+// field existed. Resetting the journey removes this ID with the other data.
+export function ensureGuestJourneyId() {
+  const state = readState();
+  if (state.guestId || !state.profile) return;
+  writeState({ ...state, guestId: newGuestJourneyId() });
+}
+
+// A guest journey ID. crypto.randomUUID needs a secure context (https or
+// localhost), so a demo served over http://<lan-ip> has none, and older
+// browsers (Safari < 15.4) never had it; getRandomValues also works from
+// non-secure contexts in the browsers that have Web Crypto at all. When even
+// that is missing, the timestamp-based fallback stays unique to this browser.
+function newGuestJourneyId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `guest-${crypto.randomUUID()}`;
+  }
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    // Formatted like a UUID so the shapes stay consistent.
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"));
+    const at = (start: number, end: number) => hex.slice(start, end).join("");
+    return `guest-${at(0, 4)}-${at(4, 6)}-${at(6, 8)}-${at(8, 10)}-${at(10, 16)}`;
+  }
+  return `guest-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 // Select, replace, or unselect a career. Changing the choice invalidates later
