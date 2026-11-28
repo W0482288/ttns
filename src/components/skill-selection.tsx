@@ -87,7 +87,11 @@ export function UserSkillSelection() {
           return (
             <button
               key={skill}
+              type="button"
               onClick={() => toggleSkill(skill)}
+              // Toggle state is exposed even though the fill colour carries
+              // it visually (screen readers and tests can't read colour).
+              aria-pressed={isSelected}
               className={`p-3 text-left rounded-lg border transition-all text-sm font-medium ${
                 isSelected
                   ? "bg-primary text-primary-foreground border-primary"
@@ -95,6 +99,7 @@ export function UserSkillSelection() {
               }`}
             >
               {skill}
+              {isSelected && <span className="sr-only">(selected)</span>}
             </button>
           );
         })}

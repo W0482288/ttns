@@ -35,6 +35,19 @@ export function loadEducationStepData(
   return parseEducationStepDataset(raw);
 }
 
+/**
+ * Whether any recommendation record lists this career code. POST /api/steps
+ * can only produce specific steps for covered codes; anything else gets the
+ * generic-guidance empty result, so the UI can skip the request entirely.
+ */
+export function isCareerCoveredByRecords(code: string): boolean {
+  const result = parseEducationStepDataset(educationStepsJson);
+  if (!result.ok) return false;
+  const wanted = code.trim();
+  if (!wanted) return false;
+  return result.dataset.steps.some((record) => record.careerIds.includes(wanted));
+}
+
 // ---------------------------------------------------------------------------
 // Stage A - normalization
 // ---------------------------------------------------------------------------

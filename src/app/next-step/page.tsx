@@ -8,6 +8,7 @@ import { Check, Minus } from "lucide-react";
 import { JourneyStepPage } from "@/components/journey-step-page";
 import { NextStepRecommendations } from "@/components/next-steps/NextStepRecommendations";
 import NextStepsList from "@/components/next-steps/NextStepsList";
+import { isCareerCoveredByRecords } from "@/lib/next-steps";
 import { formatCurrency } from "@/components/look-forward/wage-projection-card";
 import { Button } from "@/components/ui/button";
 import {
@@ -237,6 +238,20 @@ function NextStepSummary() {
   // The request's career: always the #1 Top 3 pick, not the plan path.
   const apiTitle = findCareerById(journey.selectedCareerCode ?? "")?.title
     ?? (journey.selectedCareerCode ? `NOC ${journey.selectedCareerCode}` : "");
+  // The API only has specific steps for careers its records describe; for
+  // any other pick it can only answer the generic-guidance empty result, so
+  // the whole section (checkbox included) is left out.
+  const apiCareerCovered = isCareerCoveredByRecords(journey.selectedCareerCode ?? "");
+  // With the confirmation on, an empty result means the pick's required
+  // skills are all covered by the user's picks — the honest reading of
+  // {"steps":[]}, not a failure. Saying so up front stops the list from
+  // looking broken when it trades the conservative generic steps for the
+  // empty state's labeled general guidance.
+  const stepsCompleteDescription = skillsComplete
+    ? "From Team 6's records for your #1 pick, now checked against every skill you confirmed you have. If the list comes back empty, that's why: your confirmed skills already cover what this career lists, so what's left is the labeled general guidance below. Uncheck the box to go back to the conservative suggestions."
+    : "From Team 6's recommendation records for your #1 pick (NOC " +
+      journey.selectedCareerCode +
+      "), based on the match it holds today.";
   const [stepsResult, setStepsResult] = useState<{
     key: string;
     steps: NextStep[];
@@ -351,7 +366,9 @@ function NextStepSummary() {
         SECTIONS.skills,
         SECTIONS.working,
         ...(hasMoves ? [SECTIONS.moves] : []),
-        ...(request ? [SECTIONS.api] : []),
+        // The API section only exists for careers the recommendation records
+        // cover, like the section itself below.
+        ...(apiCareerCovered ? [SECTIONS.api] : []),
         ...(others.length > 0 ? [SECTIONS.others] : []),
         SECTIONS.finish,
       ]
@@ -401,24 +418,29 @@ function NextStepSummary() {
               loading, error and empty states. The checkbox keeps the skills
               the confirmation hasn't verified out of the request, so Team 6
               treats them as unknown (they only enter the ranking once
-              confirmed). Below Your next moves: these are the pick's
-              dataset-backed steps; the moves above are ranked projections. */}
-          {request && (
-            <div id={SECTIONS.api.id} className="space-y-3">
-              <label className="flex items-start gap-3 rounded-lg border bg-background p-4 text-sm">
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={skillsComplete}
-                  onChange={(event) => setSkillsComplete(event.target.checked)}
-                />
-                <span>
-                  My selected skills include all the skills I have from the
-                  available list. Use them to suggest skills to develop.
-                  Without this confirmation, missing skills are treated as
-                  unknown.
-                </span>
-              </label>
+              confirmed). The section and the checkbox stay up as long as the
+              page does — the request assembles in the background, and while
+              it does, the list says so in NextStepsList's loading state:
+              hiding either made them flash off and on as the state churned.
+              Below Your next moves: these are the pick's dataset-backed
+              steps; the moves above are ranked projections. */}
+          {apiCareerCovered && (
+          <div id={SECTIONS.api.id} className="space-y-3">
+            <label className="flex items-start gap-3 rounded-lg border bg-background p-4 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={skillsComplete}
+                onChange={(event) => setSkillsComplete(event.target.checked)}
+              />
+              <span>
+                My selected skills include all the skills I have from the
+                available list. Use them to suggest skills to develop.
+                Without this confirmation, missing skills are treated as
+                unknown.
+              </span>
+            </label>
+            {request ? (
               <NextStepsList
                 steps={stepsResult?.key === requestKey ? stepsResult.steps : []}
                 isLoading={!requestKey || !stepsResult || stepsResult.key !== requestKey}
@@ -428,9 +450,15 @@ function NextStepSummary() {
                     : null
                 }
                 title={`Recommended next steps for ${apiTitle}`}
-                description={`From Team 6's recommendation records for your #1 pick (NOC ${journey.selectedCareerCode}), based on the match it holds today.`}
+                description={stepsCompleteDescription}
               />
-            </div>
+            ) : (
+              <p className="text-sm text-foreground/70">
+                Preparing your recommendations. They appear here when ready;
+                if this doesn&apos;t finish, try reloading the page.
+              </p>
+            )}
+          </div>
           )}
 
           {others.length > 0 && <OtherPicks picks={others} outlookStatus={outlookStatus} />}
