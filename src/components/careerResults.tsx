@@ -451,12 +451,7 @@ export default function CareerResults({
           gutter up, or its left edge slides under the aside. */}
       <div className="fixed bottom-4 left-1/2 z-40 w-[min(56rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border-2 border-green-700 bg-white p-4 text-foreground shadow-xl dark:border-green-400 dark:bg-[var(--dm-card-grey)] sm:bottom-6 md:left-[calc(50%+8rem)] md:w-[min(56rem,calc(100vw-18rem))]">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="font-bold">
-              Your Top {MAX_TOP_CAREERS} Career Choices ({topCareerCodes.length}/
-              {MAX_TOP_CAREERS})
-            </p>
-
+          <div className="min-w-0 flex-1">
             {topCareerCodes.length === 0 ? (
               <p className="text-sm text-foreground/70">
                 Check the box on up to {MAX_TOP_CAREERS} careers. We recommend
@@ -477,6 +472,13 @@ export default function CareerResults({
                           ?.scrollIntoView({ behavior: "smooth", block: "start" })
                       }
                       className="min-h-11 cursor-pointer text-left hover:underline"
+                      // Making the button only show up to 20 characters so the box isn't so big on the page
+                      style={{
+                        maxWidth: '22ch', // Approx. 20 characters wide
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
                     >
                       #{index + 1} {titleFor(code)}
                     </button>
@@ -494,15 +496,23 @@ export default function CareerResults({
             )}
           </div>
 
-          <Button
-            type="button"
-            size="lg"
-            disabled={topCareerCodes.length === 0}
-            onClick={continueWithCareers}
-            className="cursor-pointer"
-          >
-            Continue →
-          </Button>
+          <div className="flex w-full items-center justify-between">
+              <div className="min-w-0">
+                <p className="font-bold">
+                  Your Top {MAX_TOP_CAREERS} Career Choices ({topCareerCodes.length}/
+                  {MAX_TOP_CAREERS})
+                </p>
+              </div>
+                <Button
+                  type="button"
+                  size="lg"
+                  disabled={topCareerCodes.length === 0}
+                  onClick={continueWithCareers}
+                  className="cursor-pointer"
+                >
+                  Continue →
+                </Button>
+            </div>
         </div>
       </div>
       {/* Page heading */}
