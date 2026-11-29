@@ -11,7 +11,11 @@ import {
   useJourneyProgress,
 } from "@/lib/journey-progress";
 
-import type { CareerMatch, MatchResponse } from "@/types/careers";
+import type {
+  CareerMatch,
+  MatchResponse,
+  PinnedCareerMatch,
+} from "@/types/careers";
 
 const DEFAULT_ALPHA = 0.3;
 const PAGE_SIZE = 10;
@@ -77,6 +81,7 @@ function CareerCard({
   pickNumber,
   canPickMore,
   onTogglePick,
+  pinned = false,
 }: {
   career: CareerMatch;
   rank: number;
@@ -85,6 +90,10 @@ function CareerCard({
   // False when 3 careers are already picked (so this box can't be checked).
   canPickMore: boolean;
   onTogglePick: (code: string) => void;
+  // True for a saved pick pinned from an earlier search: the rank line
+  // explains the carry-over instead of reading as one of the fresh
+  // recommendations.
+  pinned?: boolean;
 }) {
   const selected = pickNumber !== null;
   const disabled = !selected && !canPickMore;
@@ -103,7 +112,9 @@ function CareerCard({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold text-primary dark:text-[var(--dm-brand-yellow)]">
-            Recommendation #{rank}
+            {pinned
+              ? `Your saved pick · Ranked #${rank} with your current skills`
+              : `Recommendation #${rank}`}
           </p>
 
           <h2 className="mt-1 text-xl font-bold text-foreground">
@@ -266,6 +277,9 @@ export default function CareerResults({
   // The slider value while the panel is open. Only Save copies it into alpha.
   const [draftAlpha, setDraftAlpha] = useState(DEFAULT_ALPHA);
   const [results, setResults] = useState<CareerMatch[]>([]);
+  // The saved picks ranked against the fresh matches (they don't affect the
+  // ranking itself); picks inside the visible window render inline instead.
+  const [pinned, setPinned] = useState<PinnedCareerMatch[]>([]);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -282,10 +296,10 @@ export default function CareerResults({
   );
 
   const requestNumber = useRef(0);
-  // Picking a career should not reload the matches. The next slider/show-more
-  // request reads the latest #1 pick from this ref, so the API keeps it in
-  // the results even if it is ranked lower than the top 10.
-  const firstPickRef = useRef<string | null>(topCareerCodes[0] ?? null);
+  // The picks ride along with every request so the API can rank them. Kept
+  // in a ref because picking a career must not reload the matches; the next
+  // slider/show-more request reads the latest picks from this ref.
+  const picksRef = useRef<string[]>(topCareerCodes);
 
   const skills = selectedSkills;
   // Keyed on this string in the refetch effect: journey-state writes recreate
@@ -315,7 +329,8 @@ export default function CareerResults({
             skills,
             alpha,
             limit: visibleCount,
-            selectedCareerCode: firstPickRef.current ?? undefined,
+            pinnedCareerCodes:
+              picksRef.current.length > 0 ? [...picksRef.current] : undefined,
           }),
           signal: controller.signal,
         });
@@ -330,16 +345,26 @@ export default function CareerResults({
 
         setResults(data.results);
         setHasMore(Boolean(data.hasMore));
+        setPinned(data.pinned ?? []);
         // Persisted for /updated-pathways (projection) and /next-step
         // (POST /api/steps). The fetch effect is keyed on skillsKey/alpha,
-        // so the journey-state write can't re-trigger it.
-        saveMatches(data.results);
+        // so the journey-state write can't re-trigger it. The window now
+        // stays at the requested page size, so the pinned picks are merged
+        // back in: /next-step's request builder requires the #1 pick to be
+        // in the saved matches.
+        const pinnedMatches = (data.pinned ?? []).flatMap((entry) =>
+          entry.career && !data.results.some((r) => r.code === entry.code)
+            ? [entry.career]
+            : [],
+        );
+        saveMatches([...data.results, ...pinnedMatches]);
       } catch (err) {
         if (controller.signal.aborted) return;
         if (currentRequest !== requestNumber.current) return;
 
-        // A plain-language message for the user ("Failed to fetch" means
-        // nothing to them); the technical detail stays in the console.
+        // A plain-language message for the user; the technical detail
+        // stays in the console. The previous results and pins stay on
+        // screen so the page doesn't go blank.
         console.error("Career matching failed:", err);
         setError("We couldn't load your career matches. Check your internet connection, then try again.");
       } finally {
@@ -372,7 +397,10 @@ export default function CareerResults({
         ? [...topCareerCodes, code]
         : topCareerCodes; // already 3 picks: ignore the click
 
-    firstPickRef.current = next[0] ?? null;
+    // Picking a career does not reload the matches; the next refetch
+    // (slider, show-more, skills change) reads the latest picks from this
+    // ref and from the refetch's pinnedCareerCodes.
+    picksRef.current = next;
     saveTopCareers(next);
     setTopCareerCodes(next);
   }
@@ -406,15 +434,27 @@ export default function CareerResults({
     setShowWeights(false);
   }
 
-  // A picked career's title: from the results on screen, or from the saved
-  // matches if it has dropped out of the list after changing weights.
+  // A picked career's title: from the results on screen, from the pinned
+  // saved picks, or from the saved matches if it has dropped out of the list
+  // after changing weights.
   function titleFor(code: string): string {
     return (
       results.find((item) => item.code === code)?.title ??
+      pinned.find((item) => item.code === code)?.career?.title ??
       journey.savedMatches?.find((item) => item.code === code)?.title ??
       `NOC ${code}`
     );
   }
+
+  // Saved picks still ranking below the visible window (or whose codes have
+  // left the dataset). Picks that rank inside the window render inline with
+  // the rest, so they aren't shown twice; removing a pick hides its pin at
+  // once because the filter checks the (just-updated) picks list.
+  const visiblePinned = pinned.filter(
+    (entry) =>
+      topCareerCodes.includes(entry.code) &&
+      !results.some((career) => career.code === entry.code),
+  );
 
   // Checked before the loading state: with no skills the fetch effect bails
   // out early (loading stays true), and this must win instead.
@@ -656,6 +696,62 @@ export default function CareerResults({
         </div>
       )}
 
+      {/* Saved picks carried over from an earlier search: under the current
+          skills/weights their ranks fall below the visible window (or their
+          codes have left the dataset), so they're pinned here instead of the
+          window growing to reach them. */}
+      {visiblePinned.length > 0 && (
+        <div className="space-y-4 rounded-xl border border-dashed border-border bg-muted/40 p-4 sm:p-5">
+          <div>
+            <h2 className="text-xl font-semibold">Your Saved Picks</h2>
+            <p className="mt-1 text-sm text-foreground/70">
+              Picked during an earlier search. They don&apos;t rank near the
+              top with your current skills, but they stay pinned here until
+              you remove them.
+            </p>
+          </div>
+
+          {visiblePinned.map((entry) =>
+            entry.career ? (
+              <CareerCard
+                key={entry.code}
+                career={entry.career}
+                rank={entry.rank ?? 0}
+                pickNumber={topCareerCodes.indexOf(entry.code) + 1}
+                canPickMore={topCareerCodes.length < MAX_TOP_CAREERS}
+                onTogglePick={togglePick}
+                pinned
+              />
+            ) : (
+              <article
+                key={entry.code}
+                id={`career-${entry.code}`}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-border bg-white p-4 text-foreground dark:bg-[var(--dm-card-grey)]"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-primary dark:text-[var(--dm-brand-yellow)]">
+                    Your saved pick · No longer in the career data
+                  </p>
+                  <p className="mt-1 font-bold">{titleFor(entry.code)}</p>
+                  <p className="mt-1 text-sm text-foreground/70">
+                    NOC: {entry.code}
+                  </p>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => togglePick(entry.code)}
+                  className="cursor-pointer border-border bg-white text-primary hover:bg-muted hover:text-primary dark:bg-[var(--dm-card-grey)] dark:text-[var(--dm-brand-yellow)] dark:hover:bg-muted dark:hover:text-foreground"
+                >
+                  Remove from Top {MAX_TOP_CAREERS}
+                </Button>
+              </article>
+            ),
+          )}
+        </div>
+      )}
+
       {/* Career cards */}
       <div className="space-y-5">
         <h2 className="text-xl font-semibold">
@@ -690,15 +786,12 @@ export default function CareerResults({
               size="lg"
               variant="ghost"
               disabled={updating || visibleCount >= MAX_RESULTS}
+              // The window is exactly the requested page size now (the saved
+              // picks are pinned, not folded into the results), so paging
+              // ahead is a plain increment.
               onClick={() =>
-                setVisibleCount(
-                  Math.min(
-                    Math.max(
-                      visibleCount,
-                      Math.ceil(results.length / PAGE_SIZE) * PAGE_SIZE,
-                    ) + PAGE_SIZE,
-                    MAX_RESULTS,
-                  ),
+                setVisibleCount((count) =>
+                  Math.min(count + PAGE_SIZE, MAX_RESULTS),
                 )
               }
               className="cursor-pointer border border-border bg-white text-primary hover:bg-muted hover:text-primary dark:bg-[var(--dm-card-grey)] dark:text-[var(--dm-brand-yellow)] dark:hover:bg-muted dark:hover:text-foreground"
