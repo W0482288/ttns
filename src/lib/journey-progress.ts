@@ -40,6 +40,11 @@ export interface JourneyState {
   // Team 5: the path chosen on /updated-pathways, for /next-step to lead
   // with. Saved whenever the change, its years, or the career row changes.
   lookForward?: LookForwardChoice;
+  // The career the user clicked on /updated-pathways to view its wage,
+  // saved even when no change was picked (the pair above needs a scenario).
+  // /next-step leads with it when no change-backed choice exists; cleared
+  // with the other stale data on a skills change.
+  lookForwardCareer?: string;
   // Set when a skills change cleared earlier picks, so later pages can say
   // why they need re-picking; cleared once new Top 3 picks are saved.
   picksCleared?: boolean;
@@ -133,6 +138,13 @@ function parse(raw: string | null): JourneyState {
 
     const lookForward = parseLookForward(parsed.lookForward);
     if (lookForward) state.lookForward = lookForward;
+    // The standalone clicked career (no change picked): only NOC codes.
+    if (
+      typeof parsed.lookForwardCareer === "string" &&
+      /^\d{5}$/.test(parsed.lookForwardCareer)
+    ) {
+      state.lookForwardCareer = parsed.lookForwardCareer;
+    }
     if (parsed.picksCleared === true) state.picksCleared = true;
 
     return state;
@@ -293,6 +305,8 @@ export function saveSkills(skills: string[]) {
     // A skill picked to learn may be one the user now has.
     delete next.newSkills;
     delete next.lookForward;
+    // The clicked career is as stale as the rest.
+    delete next.lookForwardCareer;
   }
   writeState(next);
 }
@@ -409,6 +423,21 @@ export function saveLookForward(choice: LookForwardChoice | null) {
   const next: JourneyState = { ...state };
   if (choice === null) delete next.lookForward;
   else next.lookForward = { scenario: choice.scenario, careerCode: choice.careerCode };
+  writeState(next);
+}
+
+// Saves (or with null, clears) the career the user clicked on
+// /updated-pathways to view its wage. Independent of the change-backed
+// Look Forward choice: clicking a career without picking a change still
+// counts, and /next-step leads with it (after that choice) when it's in
+// the saved matches.
+export function saveLookForwardCareer(code: string | null) {
+  const state = readState();
+  const previous = state.lookForwardCareer ?? null;
+  if ((code ?? null) === previous) return;
+  const next: JourneyState = { ...state };
+  if (typeof code === "string" && /^\d{5}$/.test(code)) next.lookForwardCareer = code;
+  else delete next.lookForwardCareer;
   writeState(next);
 }
 

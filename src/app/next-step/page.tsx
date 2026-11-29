@@ -151,15 +151,24 @@ function NextStepSummary() {
     journey.savedMatches,
   );
   // The page leads with the path chosen on /updated-pathways (the career
-  // whose wage was showing, under the selected change), or without one, the
-  // #1 Top 3 pick. getPathSummary is undefined for a career that isn't in
-  // the saved matches, so a stale choice falls back the same way.
+  // whose wage was showing, under the selected change), or with the career
+  // the user clicked to view wages there even without picking a change, or
+  // without either, the #1 Top 3 pick. getPathSummary is undefined for a
+  // career that isn't in the saved matches, so a stale choice falls back
+  // the same way.
   const path = getPathSummary(
     journey.lookForward,
     journey.savedMatches,
     journey.savedSkills,
   );
-  const leadCode = path ? journey.lookForward?.careerCode : codes[0];
+  // The standalone clicked career, when it's in the saved matches (a stale
+  // one — e.g. survived by an older journey — doesn't lead).
+  const wageCareerCode =
+    journey.lookForwardCareer &&
+    journey.savedMatches?.some((match) => match.code === journey.lookForwardCareer)
+      ? journey.lookForwardCareer
+      : undefined;
+  const leadCode = path ? journey.lookForward?.careerCode : wageCareerCode ?? codes[0];
   const codesKey = [...new Set([leadCode, ...codes].filter(Boolean))].join(",");
   const firstName = journey.profile?.personal?.firstName?.trim();
 
@@ -381,7 +390,13 @@ function NextStepSummary() {
       {top ? (
         <>
           <div id={SECTIONS.path.id} className="space-y-2">
-            <Banner intro={intro} summary={top} path={path} outlookStatus={outlookStatus} />
+            <Banner
+              intro={intro}
+              summary={top}
+              path={path}
+              chosenOutsideChange={!path && Boolean(wageCareerCode)}
+              outlookStatus={outlookStatus}
+            />
             {/* The footer credits Unsplash "unless stated otherwise", so the
                 banner's source is stated here. Full foreground colour, not
                 muted, so it stays readable. */}
@@ -538,12 +553,16 @@ function Banner({
   intro,
   summary,
   path,
+  chosenOutsideChange,
   outlookStatus,
 }: {
   intro: string;
   summary: CareerSummary;
   // The change chosen on /updated-pathways; without one, the #1 pick.
   path?: PathSummary;
+  // True when the page leads (without a change) with the career the user
+  // clicked on /updated-pathways, so the label doesn't call it "#1 pick".
+  chosenOutsideChange?: boolean;
   // Loading and errors are said, not shown as "Not published", which the
   // outlook may still have (see the outlook card).
   outlookStatus: OutlookStatus;
@@ -600,7 +619,7 @@ function Banner({
         <p className="text-xl font-bold break-words sm:text-2xl">{intro}</p>
         <div className="space-y-1">
           <h2 id={headingId} className={EYEBROW}>
-            {path ? "Your chosen path" : "Your #1 pick"}
+            {(path || chosenOutsideChange) ? "Your chosen path" : "Your #1 pick"}
           </h2>
           <h3 className="text-3xl font-bold text-balance break-words sm:text-4xl">
             {name}

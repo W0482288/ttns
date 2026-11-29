@@ -70,9 +70,17 @@ export interface LookForwardProps {
 		saved?: LookForwardChoice;
 		onChange: (choice: LookForwardChoice | null) => void;
 	};
+	// Saved alongside the choice: the career the user clicked to view wages,
+	// with or without a picked change. `saved` restores it on later visits;
+	// onChange saves the clicked career (null when none is in the rows).
+	// /next-step leads with it when no change-backed choice exists.
+	careerChoice?: {
+		saved?: string;
+		onChange: (code: string | null) => void;
+	};
 }
 
-export function LookForward({ matches, userSkills, careerPicks, scenarios, skillPicker, choice }: LookForwardProps) {
+export function LookForward({ matches, userSkills, careerPicks, scenarios, skillPicker, choice, careerChoice }: LookForwardProps) {
 	const saved = choice?.saved;
 	// The user's Top 3 picks split against the matches: pinned rows come from
 	// `current`; `stale` renders the note under the lists.
@@ -82,8 +90,12 @@ export function LookForward({ matches, userSkills, careerPicks, scenarios, skill
 	const [selectedKey, setSelectedKey] = useState<string | null>(
 		saved ? scenarioKey(saved.scenario) : null,
 	);
-	// The career row the user clicked; until then the wage card follows #1.
-	const [chosenCareer, setChosenCareer] = useState<string | null>(saved?.careerCode ?? null);
+	// The career row the user clicked; until then there is no wage card.
+	// Restored from the change-backed choice's career, else from the
+	// standalone career saved on a click without a picked change.
+	const [chosenCareer, setChosenCareer] = useState<string | null>(
+		saved?.careerCode ?? careerChoice?.saved ?? null,
+	);
 	const [announcement, setAnnouncement] = useState("");
 	const [experienceYears, setExperienceYears] = useState(
 		saved?.scenario.kind === "add-experience" || saved?.scenario.kind === "combined"
@@ -131,14 +143,17 @@ export function LookForward({ matches, userSkills, careerPicks, scenarios, skill
 			: undefined;
 
 	// Report the choice whenever the change, its years or the wage career
-	// changes. Keyed on strings, so a new array identity doesn't re-fire it.
-	const choiceKey = scenario && wageCareer ? `${scenarioKey(scenario)}@${wageCareer}` : "";
+	// changes. Keyed on one combined string, so a new array identity doesn't
+	// re-fire either save, and the click-only career saves even with no
+	// change picked.
+	const saveKey = `${scenario ? scenarioKey(scenario) : ""}|${wageCareer ?? ""}`;
 	const onChoiceChange = choice?.onChange;
+	const onCareerChange = careerChoice?.onChange;
 	useEffect(() => {
-		if (!onChoiceChange) return;
-		onChoiceChange(scenario && wageCareer ? { scenario, careerCode: wageCareer } : null);
+		onChoiceChange?.(scenario && wageCareer ? { scenario, careerCode: wageCareer } : null);
+		onCareerChange?.(wageCareer ?? null);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [choiceKey, onChoiceChange]);
+	}, [saveKey, onChoiceChange, onCareerChange]);
 
 	function pathRows(next: Scenario | undefined): PathRow[] {
 		if (!next) {

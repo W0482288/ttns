@@ -6,6 +6,7 @@ import { JourneyStepPage } from "@/components/journey-step-page";
 import { toProjectable } from "@/lib/match-adapter";
 import {
   saveLookForward,
+  saveLookForwardCareer,
   saveNewSkills,
   useJourneyProgress,
 } from "@/lib/journey-progress";
@@ -57,6 +58,7 @@ export default function UpdatedPathwaysPage() {
               onChange: saveNewSkills,
             }}
             choice={{ saved: journey.lookForward, onChange: saveLookForward }}
+            careerChoice={{ saved: journey.lookForwardCareer, onChange: saveLookForwardCareer }}
           />
 
           <p className="text-sm text-foreground">
