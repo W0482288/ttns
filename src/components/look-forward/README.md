@@ -6,6 +6,10 @@ a wage outlook for the career they pick. The user's Top 3 career picks from
 projection-logic.ts; display only — a pick ranked #15 still shows with its
 real rank and a "Your pick #N" badge, here and after any scenario).
 
+The wage outlook and the saved Look Forward choice only ever follow a
+career the user actually clicked. Picking a change alone saves nothing:
+/next-step then falls back to the Top-3 #1 pick.
+
 Status as of 2026-11-29.
 
 ## Files

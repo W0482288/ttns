@@ -105,8 +105,20 @@ export function LookForward({ matches, userSkills, careerPicks, scenarios, skill
 	// that the plain top-3 slice would cut.
 	const todayRows = pathRows(undefined);
 	const rows = pathRows(scenario);
-	const wage = pickWageCareer(todayRows, scenario ? rows : undefined, chosenCareer);
-	const wageCareer = wage?.careerId;
+	// Only a career the USER CLICKED shows the wage outlook and is saved for
+	// /next-step. No silent default: clicking a change used to make today's
+	// score-#1 the choice without any career click — the wage card appeared
+	// and the saved lookForward pointed at a career nobody picked. A saved
+	// choice whose career has left the rows (skills changed) clears, which
+	// nulls the saved lookForward below; /next-step then falls back to the
+	// Top-3 #1 pick.
+	const shownRows = scenario ? rows : todayRows;
+	const wageCareer = chosenCareer && shownRows.some((row) => row.careerId === chosenCareer)
+		? chosenCareer
+		: undefined;
+	const wage = wageCareer
+		? pickWageCareer(todayRows, scenario ? rows : undefined, wageCareer)
+		: undefined;
 	const wageRow = rows.find((row) => row.careerId === wageCareer);
 	const todayTop = todayRows[0];
 	const projectedTop = scenario ? rows[0] : undefined;
@@ -221,7 +233,11 @@ export function LookForward({ matches, userSkills, careerPicks, scenarios, skill
 					: `Tied #1: ${joinWords(tiedTop.map((row) => careerTitle(row.careerId)))}.`,
 			);
 		}
-		const nextWage = pickWageCareer(todayRows, nextRows, chosenCareer)?.careerId;
+		// A career only announces its wage while the user's clicked career is
+		// in the projected rows (there is no implicit default any more).
+		const nextWage = chosenCareer && nextRows.some((row) => row.careerId === chosenCareer)
+			? chosenCareer
+			: undefined;
 		if (nextWage && nextWage !== wageCareer) parts.push(wageSentence(nextWage));
 		if (next.kind === "add-experience" || next.kind === "combined") {
 			// A tie gets one estimate per career, each naming its career; no tie
@@ -284,7 +300,9 @@ export function LookForward({ matches, userSkills, careerPicks, scenarios, skill
 									: undefined
 							}
 							wage={
-								scenario && todayTop
+								// Only with a career the user clicked: summaryWage would
+								// otherwise describe today's #1 with no click at all.
+								scenario && todayTop && wageCareer
 									? summaryWage(todayTop.careerId, rows, wageCareer, years)
 									: undefined
 							}
@@ -319,8 +337,8 @@ export function LookForward({ matches, userSkills, careerPicks, scenarios, skill
 					<Step title={`Step ${skillPicker ? 3 : 2}: Your new paths`}>
 						<p>
 							{scenario
-								? "Select a career to see its wage outlook."
-								: "Pick a change above to see how these move. Select a career to see its wage outlook."}
+								? "Select a career to see its wage outlook — the one you pick becomes the path your Next Step leads with."
+								: "Pick a change above to see how these move, then select a career to set the path your Next Step leads with."}
 						</p>
 						{/* Rows glide to their new rank when the change switches (motion
 						    allowed only; see PathList). */}
@@ -337,7 +355,7 @@ export function LookForward({ matches, userSkills, careerPicks, scenarios, skill
 								{joinWords(pickSplit.stale.map((code) => careerTitle(code)))}.
 							</p>
 						)}
-						{wageCareer && (
+						{wageCareer ? (
 							<WageProjectionCard
 								careerId={wageCareer}
 								comparedWith={wage?.comparedWith}
@@ -346,7 +364,13 @@ export function LookForward({ matches, userSkills, careerPicks, scenarios, skill
 								years={years}
 								headingLevel="h4"
 							/>
-						)}
+						) : scenario ? (
+							// Only while a change is picked and no career is: the one-line
+							// prompt instead of the card the click would show.
+							<p className="text-sm text-foreground">
+								Select a career above to set your path.
+							</p>
+						) : null}
 					</Step>
 				</>
 			)}
