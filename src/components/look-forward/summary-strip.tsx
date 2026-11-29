@@ -109,13 +109,18 @@ export function SummaryStrip({
 						</span>
 					</>
 				) : (
-					"Pick a change above"
+					"Pick a change below"
 				)}
 			</Tile>
 
 			<Tile term="Median wage change vs today's #1">
-				{!projected || !wage?.careerId ? (
-					"Pick a change above"
+				{!projected ? (
+					// The change picker sits below the strip (Step 2).
+					"Pick a change below"
+				) : !wage?.careerId ? (
+					// A change is picked but no career was clicked, so there is no
+					// wage outlook to compare yet (look-forward only follows a click).
+					"Select a career in the list below"
 				) : (
 					<>
 						{/* The same text size as the other tiles; only the dollar

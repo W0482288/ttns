@@ -27,9 +27,11 @@ html:has(nav[data-on-this-page]) { scroll-padding-top: ${HEADER + GAP}px; }
 @media print { nav[data-on-this-page] { display: none; } }
 `;
 
-// The bar's own background: a plain strip, so the coloured chips carry it.
+// Floating, not a box: no border, just a soft lift with a blurred
+// background, so it doesn't collide with the section cards it overlaps
+// while sticky. The chips carry the visual weight.
 const NAV_CLASS =
-  "z-30 rounded-xl border-2 border-foreground/30 bg-background px-3 py-1.5 lg:sticky lg:top-[4.5rem] dark:bg-[var(--dm-surface-grey)]";
+  "z-30 rounded-xl bg-background/90 px-3 py-1.5 shadow-lg backdrop-blur-sm lg:sticky lg:top-[4.5rem] dark:bg-[var(--dm-surface-grey)]/90";
 
 // The two chip states get one class set each (not added together: two
 // background utilities on one element resolve by stylesheet order, not by

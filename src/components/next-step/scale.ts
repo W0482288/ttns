@@ -12,7 +12,9 @@ export const EYEBROW = "text-sm font-bold tracking-wide uppercase";
 // 1rem gap inside cards and 2rem between them (PAGE_STACK).
 export const CARD =
   "min-w-0 space-y-4 rounded-xl border-2 border-foreground/50 bg-background p-5 text-foreground sm:p-6 dark:bg-[var(--dm-card-grey)]";
-export const TILE = "flex min-w-0 flex-col gap-1 rounded-lg border-2 border-foreground/30 p-4";
+// Inner tiles are soft-tinted, not bordered: a border inside the card's
+// border reads as two boxes colliding; the tint reads as one card.
+export const TILE = "flex min-w-0 flex-col gap-1 rounded-lg bg-foreground/5 p-4 dark:bg-white/5";
 export const PAGE_STACK = "space-y-8";
 
 // Body text keeps to about 70 characters a line, a comfortable measure.

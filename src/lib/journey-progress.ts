@@ -40,6 +40,11 @@ export interface JourneyState {
   // Team 5: the path chosen on /updated-pathways, for /next-step to lead
   // with. Saved whenever the change, its years, or the career row changes.
   lookForward?: LookForwardChoice;
+  // The career the user clicked on /updated-pathways to view its wage,
+  // saved even when no change was picked (the pair above needs a scenario).
+  // /next-step leads with it when no change-backed choice exists; cleared
+  // with the other stale data on a skills change.
+  lookForwardCareer?: string;
   // Set when a skills change cleared earlier picks, so later pages can say
   // why they need re-picking; cleared once new Top 3 picks are saved.
   picksCleared?: boolean;
@@ -133,6 +138,13 @@ function parse(raw: string | null): JourneyState {
 
     const lookForward = parseLookForward(parsed.lookForward);
     if (lookForward) state.lookForward = lookForward;
+    // The standalone clicked career (no change picked): only NOC codes.
+    if (
+      typeof parsed.lookForwardCareer === "string" &&
+      /^\d{5}$/.test(parsed.lookForwardCareer)
+    ) {
+      state.lookForwardCareer = parsed.lookForwardCareer;
+    }
     if (parsed.picksCleared === true) state.picksCleared = true;
 
     return state;
@@ -256,12 +268,13 @@ export function markStepComplete(id: JourneyStepId) {
 }
 
 // Persists the /skills selection and marks that page complete. Different
-// skills mean different matches, so it also drops what was chosen from the
-// old ones (Top 3 picks, saved matches, the skills picked to learn, the Look
-// Forward choice) and resets the later steps, as saveTopCareers does.
-// Without this, an old #1 pick stayed #1: /api/match pads its results to
-// include selectedCareerCode. Re-saving the same skills — in any order,
-// which order doesn't affect the matcher — changes nothing.
+// skills mean different matches, so it drops the stale match data (saved
+// matches, the skills picked to learn, the Look Forward choice) and resets
+// the later steps, as saveTopCareers does. The Top 3 picks themselves are
+// KEPT: /api/match pins them with their fresh ranks on /current-pathways,
+// so the user can keep an earlier pick or replace it after a skills change
+// instead of losing it. Re-saving the same skills — in any order, which
+// order doesn't affect the matcher — changes nothing.
 export function saveSkills(skills: string[]) {
   const state = readState();
   // The same selection in a different order (re-saving after un-toggling and
@@ -285,15 +298,15 @@ export function saveSkills(skills: string[]) {
 
   const next: JourneyState = { ...state, completed, savedSkills: [...skills] };
   if (!sameSkills) {
-    if (state.topCareerCodes || state.savedMatches || state.lookForward) {
-      next.picksCleared = true;
-    }
-    delete next.topCareerCodes;
-    delete next.selectedCareerCode;
+    // The picks (topCareerCodes/selectedCareerCode) stay so /current-pathways
+    // can pin them with their fresh ranks; the first refetch there saves
+    // them into savedMatches again, keeping Team 6's request builder happy.
     delete next.savedMatches;
     // A skill picked to learn may be one the user now has.
     delete next.newSkills;
     delete next.lookForward;
+    // The clicked career is as stale as the rest.
+    delete next.lookForwardCareer;
   }
   writeState(next);
 }
@@ -410,6 +423,21 @@ export function saveLookForward(choice: LookForwardChoice | null) {
   const next: JourneyState = { ...state };
   if (choice === null) delete next.lookForward;
   else next.lookForward = { scenario: choice.scenario, careerCode: choice.careerCode };
+  writeState(next);
+}
+
+// Saves (or with null, clears) the career the user clicked on
+// /updated-pathways to view its wage. Independent of the change-backed
+// Look Forward choice: clicking a career without picking a change still
+// counts, and /next-step leads with it (after that choice) when it's in
+// the saved matches.
+export function saveLookForwardCareer(code: string | null) {
+  const state = readState();
+  const previous = state.lookForwardCareer ?? null;
+  if ((code ?? null) === previous) return;
+  const next: JourneyState = { ...state };
+  if (typeof code === "string" && /^\d{5}$/.test(code)) next.lookForwardCareer = code;
+  else delete next.lookForwardCareer;
   writeState(next);
 }
 

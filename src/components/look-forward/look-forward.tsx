@@ -16,8 +16,11 @@ import {
 	medianAnnualWage,
 	joinWords,
 	labelRanks,
+	matchPicks,
 	pickWageCareer,
+	pinPicks,
 	projectedPaths,
+	projectedEntries,
 	summaryWage,
 	projectOutcomes,
 	rankMatches,
@@ -43,6 +46,10 @@ export interface LookForwardProps {
 	matches: readonly ProjectableMatch[];
 	// Every skill the user has today; needed to project a new skill.
 	userSkills: readonly string[];
+	// The user's Top 3 career picks from /current-pathways, in pick order.
+	// Pinned into both lists (display only): a pick ranked below the top 3
+	// still shows, with its real rank and a "Your pick #N" badge.
+	careerPicks?: readonly string[];
 	// Overrides the three default scenarios.
 	scenarios?: readonly Scenario[];
 	// Adds Step 1: the user's skill picks with a "Change skills" dialog.
@@ -63,17 +70,32 @@ export interface LookForwardProps {
 		saved?: LookForwardChoice;
 		onChange: (choice: LookForwardChoice | null) => void;
 	};
+	// Saved alongside the choice: the career the user clicked to view wages,
+	// with or without a picked change. `saved` restores it on later visits;
+	// onChange saves the clicked career (null when none is in the rows).
+	// /next-step leads with it when no change-backed choice exists.
+	careerChoice?: {
+		saved?: string;
+		onChange: (code: string | null) => void;
+	};
 }
 
-export function LookForward({ matches, userSkills, scenarios, skillPicker, choice }: LookForwardProps) {
+export function LookForward({ matches, userSkills, careerPicks, scenarios, skillPicker, choice, careerChoice }: LookForwardProps) {
 	const saved = choice?.saved;
+	// The user's Top 3 picks split against the matches: pinned rows come from
+	// `current`; `stale` renders the note under the lists.
+	const pickSplit = matchPicks(careerPicks, matches);
 	// Selection is stored by key, not index, so it can't silently point at a
 	// different scenario if the props change; a vanished one clears it.
 	const [selectedKey, setSelectedKey] = useState<string | null>(
 		saved ? scenarioKey(saved.scenario) : null,
 	);
-	// The career row the user clicked; until then the wage card follows #1.
-	const [chosenCareer, setChosenCareer] = useState<string | null>(saved?.careerCode ?? null);
+	// The career row the user clicked; until then there is no wage card.
+	// Restored from the change-backed choice's career, else from the
+	// standalone career saved on a click without a picked change.
+	const [chosenCareer, setChosenCareer] = useState<string | null>(
+		saved?.careerCode ?? careerChoice?.saved ?? null,
+	);
 	const [announcement, setAnnouncement] = useState("");
 	const [experienceYears, setExperienceYears] = useState(
 		saved?.scenario.kind === "add-experience" || saved?.scenario.kind === "combined"
@@ -95,8 +117,20 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 	// that the plain top-3 slice would cut.
 	const todayRows = pathRows(undefined);
 	const rows = pathRows(scenario);
-	const wage = pickWageCareer(todayRows, scenario ? rows : undefined, chosenCareer);
-	const wageCareer = wage?.careerId;
+	// Only a career the USER CLICKED shows the wage outlook and is saved for
+	// /next-step. No silent default: clicking a change used to make today's
+	// score-#1 the choice without any career click — the wage card appeared
+	// and the saved lookForward pointed at a career nobody picked. A saved
+	// choice whose career has left the rows (skills changed) clears, which
+	// nulls the saved lookForward below; /next-step then falls back to the
+	// Top-3 #1 pick.
+	const shownRows = scenario ? rows : todayRows;
+	const wageCareer = chosenCareer && shownRows.some((row) => row.careerId === chosenCareer)
+		? chosenCareer
+		: undefined;
+	const wage = wageCareer
+		? pickWageCareer(todayRows, scenario ? rows : undefined, wageCareer)
+		: undefined;
 	const wageRow = rows.find((row) => row.careerId === wageCareer);
 	const todayTop = todayRows[0];
 	const projectedTop = scenario ? rows[0] : undefined;
@@ -109,27 +143,47 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 			: undefined;
 
 	// Report the choice whenever the change, its years or the wage career
-	// changes. Keyed on strings, so a new array identity doesn't re-fire it.
-	const choiceKey = scenario && wageCareer ? `${scenarioKey(scenario)}@${wageCareer}` : "";
+	// changes. Keyed on one combined string, so a new array identity doesn't
+	// re-fire either save, and the click-only career saves even with no
+	// change picked.
+	const saveKey = `${scenario ? scenarioKey(scenario) : ""}|${wageCareer ?? ""}`;
 	const onChoiceChange = choice?.onChange;
+	const onCareerChange = careerChoice?.onChange;
 	useEffect(() => {
-		if (!onChoiceChange) return;
-		onChoiceChange(scenario && wageCareer ? { scenario, careerCode: wageCareer } : null);
+		onChoiceChange?.(scenario && wageCareer ? { scenario, careerCode: wageCareer } : null);
+		onCareerChange?.(wageCareer ?? null);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [choiceKey, onChoiceChange]);
+	}, [saveKey, onChoiceChange, onCareerChange]);
 
 	function pathRows(next: Scenario | undefined): PathRow[] {
 		if (!next) {
-			// Today's top 3, with every career tied at #3 kept.
+			// Today's rows, every career tied at #N for the window cut kept.
 			const ranked = rankMatches(matches);
 			const labels = labelRanks(ranked);
-			return ranked
-				.map((match, index) => ({ careerId: match.careerId, ...labels[index], score: match.score }))
-				.filter((row) => row.rank <= TOP_MATCH_COUNT);
+			const all = ranked.map((match, index) => ({
+				careerId: match.careerId,
+				...labels[index],
+				score: match.score,
+			}));
+			// The window keeps today's top 3; the picks append below it with
+			// their real ranks (pinPicks never touches rows[0], so the wage
+			// card's score-#1 default is untouched).
+			return pinPicks(
+				all.filter((row) => row.rank <= TOP_MATCH_COUNT),
+				all,
+				pickSplit.current,
+			);
 		}
 		const outcomes = projectOutcomes(matches, next, { userSkills });
-		// Today's #1 stays listed even when it drops out of the top 3.
-		return projectedPaths(matches, outcomes).map((outcome) => ({
+		// Today's #1 stays listed even when it drops out of the top 3, and so
+		// do the picks (from projectedEntries's full pool), each with its
+		// projected rank, today's rank and a "Your pick #N" badge. Appended
+		// pins never take rows[0], so the wage card's defaults hold.
+		return pinPicks(
+			projectedPaths(matches, outcomes),
+			projectedEntries(matches, outcomes),
+			pickSplit.current,
+		).map((outcome) => ({
 			careerId: outcome.careerId,
 			rank: outcome.rank,
 			tied: outcome.tied,
@@ -138,6 +192,7 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 			previousScore: outcome.currentScore,
 			scoreShift: outcome.scoreShift,
 			detail: rowDetail(next, outcome.careerId, outcome.reason),
+			pickNumber: outcome.pickNumber,
 		}));
 	}
 
@@ -193,7 +248,11 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 					: `Tied #1: ${joinWords(tiedTop.map((row) => careerTitle(row.careerId)))}.`,
 			);
 		}
-		const nextWage = pickWageCareer(todayRows, nextRows, chosenCareer)?.careerId;
+		// A career only announces its wage while the user's clicked career is
+		// in the projected rows (there is no implicit default any more).
+		const nextWage = chosenCareer && nextRows.some((row) => row.careerId === chosenCareer)
+			? chosenCareer
+			: undefined;
 		if (nextWage && nextWage !== wageCareer) parts.push(wageSentence(nextWage));
 		if (next.kind === "add-experience" || next.kind === "combined") {
 			// A tie gets one estimate per career, each naming its career; no tie
@@ -256,7 +315,9 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 									: undefined
 							}
 							wage={
-								scenario && todayTop
+								// Only with a career the user clicked: summaryWage would
+								// otherwise describe today's #1 with no click at all.
+								scenario && todayTop && wageCareer
 									? summaryWage(todayTop.careerId, rows, wageCareer, years)
 									: undefined
 							}
@@ -291,13 +352,25 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 					<Step title={`Step ${skillPicker ? 3 : 2}: Your new paths`}>
 						<p>
 							{scenario
-								? "Select a career to see its wage outlook."
-								: "Pick a change above to see how these move. Select a career to see its wage outlook."}
+								? "Select a career to see its wage outlook — the one you pick becomes the path your Next Step leads with."
+								: "Pick a change above to see how these move, then select a career to set the path your Next Step leads with."}
 						</p>
 						{/* Rows glide to their new rank when the change switches (motion
 						    allowed only; see PathList). */}
 						<PathList rows={rows} selectedId={wageCareer} onSelect={chooseCareer} />
-						{wageCareer && (
+						{/* Plain note, OUTSIDE the list: it's not a pickable row, so
+						    it must not enter PathList's FLIP/aria bookkeeping. */}
+						{pickSplit.stale.length > 0 && (
+							<p className="text-sm text-foreground">
+								{pickSplit.stale.length === 1 ? "One" : pickSplit.stale.length}{" "}
+								of your Top 3 picks{" "}
+								{pickSplit.stale.length === 1 ? "is" : "are"} no longer in your
+								career matches, so Look Forward leaves{" "}
+								{pickSplit.stale.length === 1 ? "it" : "them"} out:{" "}
+								{joinWords(pickSplit.stale.map((code) => careerTitle(code)))}.
+							</p>
+						)}
+						{wageCareer ? (
 							<WageProjectionCard
 								careerId={wageCareer}
 								comparedWith={wage?.comparedWith}
@@ -306,7 +379,13 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 								years={years}
 								headingLevel="h4"
 							/>
-						)}
+						) : scenario ? (
+							// Only while a change is picked and no career is: the one-line
+							// prompt instead of the card the click would show.
+							<p className="text-sm text-foreground">
+								Select a career above to set your path.
+							</p>
+						) : null}
 					</Step>
 				</>
 			)}

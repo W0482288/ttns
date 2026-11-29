@@ -59,7 +59,7 @@ export function PathAtAGlance({
         {steps.map((step, index) => (
           <li
             key={step.title}
-            className="flex min-w-0 flex-col gap-2 rounded-lg border-2 border-foreground/30 p-4"
+            className="flex min-w-0 flex-col gap-2 rounded-lg bg-foreground/5 p-4 dark:bg-white/5"
           >
             <div className="flex items-center gap-3">
               <span

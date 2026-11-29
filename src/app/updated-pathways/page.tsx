@@ -1,11 +1,15 @@
 "use client";
 
+import { useEffect } from "react";
+
 import skillsData from "@/data/skills.json";
 import { LookForward } from "@/components/look-forward/look-forward";
 import { JourneyStepPage } from "@/components/journey-step-page";
 import { toProjectable } from "@/lib/match-adapter";
 import {
+  markStepComplete,
   saveLookForward,
+  saveLookForwardCareer,
   saveNewSkills,
   useJourneyProgress,
 } from "@/lib/journey-progress";
@@ -21,6 +25,15 @@ import {
 // the projected #1.
 export default function UpdatedPathwaysPage() {
   const { journey, hydrated } = useJourneyProgress();
+
+  // Completing this page = having made the choice it exists for: a career
+  // clicked to view wages (with or without a change picked). The bottom
+  // Continue also completes it, so revisits never leave Forward locked.
+  // Idempotent; keyed on the saved choice, so re-renders don't write again.
+  const hasChoice = Boolean(journey.lookForward ?? journey.lookForwardCareer);
+  useEffect(() => {
+    if (hasChoice) markStepComplete("updated-pathways");
+  }, [hasChoice]);
 
   const matches = toProjectable(journey.savedMatches ?? []);
   const userSkills = journey.savedSkills ?? [];
@@ -46,6 +59,9 @@ export default function UpdatedPathwaysPage() {
           <LookForward
             matches={matches}
             userSkills={userSkills}
+            // The user's Top 3 picks from /current-pathways, pinned into both
+            // lists so a pick ranked below the top 3 still shows.
+            careerPicks={journey.topCareerCodes}
             scenarios={scenarios}
             skillPicker={{
               skills: rankSkillsToLearn(matches, userSkills, skillsData),
@@ -54,6 +70,7 @@ export default function UpdatedPathwaysPage() {
               onChange: saveNewSkills,
             }}
             choice={{ saved: journey.lookForward, onChange: saveLookForward }}
+            careerChoice={{ saved: journey.lookForwardCareer, onChange: saveLookForwardCareer }}
           />
 
           <p className="text-sm text-foreground">

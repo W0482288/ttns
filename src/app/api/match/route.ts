@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 
 import skills from "@/data/skills.json";
-import { matchCareers } from "@/lib/career-data";
+import { getSavedCareerMatch, matchCareers } from "@/lib/career-data";
 
 import type { MatchRequest } from "@/types/careers";
 
 const validSkills = new Set<string>(skills);
+
+// Generous cap; the UI saves at most MAX_TOP_CAREERS (3). Duplicates are
+// tolerated and deduplicated later.
+const MAX_PINNED_CODES = 10;
 
 function isValidMatchRequest(value: unknown): value is MatchRequest {
   if (typeof value !== "object" || value === null) {
@@ -55,10 +59,14 @@ function isValidMatchRequest(value: unknown): value is MatchRequest {
     return false;
   }
 
-  if (request.selectedCareerCode !== undefined && (
-    typeof request.selectedCareerCode !== "string" ||
-    !/^\d{5}$/.test(request.selectedCareerCode)
-  )) {
+  if (
+    request.pinnedCareerCodes !== undefined &&
+    (!Array.isArray(request.pinnedCareerCodes) ||
+      request.pinnedCareerCodes.length > MAX_PINNED_CODES ||
+      !request.pinnedCareerCodes.every(
+        (code) => typeof code === "string" && /^\d{5}$/.test(code),
+      ))
+  ) {
     return false;
   }
 
@@ -87,20 +95,33 @@ export async function POST(request: Request) {
 
   const alpha = body.alpha ?? 0.3;
 
-  // Rank all matching occupations once, so the saved career's current rank
-  // is known even when it falls outside the initially requested top ten.
+  // Rank all matching occupations once, so each saved pick's fresh rank is
+  // known even when it falls far outside the requested window. The picks
+  // never grow the window: the UI pins them with their rank instead, so a
+  // pick ranked #285 can't pull all 290 matches into a single response.
   const allMatches = await matchCareers(uniqueSkills, alpha, Number.MAX_SAFE_INTEGER);
-  const selectedIndex = body.selectedCareerCode
-    ? allMatches.findIndex((match) => match.code === body.selectedCareerCode)
-    : -1;
-  const selectedRank = selectedIndex >= 0 ? selectedIndex + 1 : null;
-  const requestedLimit = body.limit ?? 10;
-  const includeSelectedThrough = selectedRank
-    ? Math.ceil(selectedRank / 10) * 10
-    : 0;
-  const limit = Math.min(1000, Math.max(requestedLimit, includeSelectedThrough));
+  const limit = Math.min(1000, body.limit ?? 10);
   const results = allMatches.slice(0, limit);
   const hasMore = allMatches.length > limit;
 
-  return NextResponse.json({ results, hasMore, selectedRank }, { status: 200 });
+  // Rank the saved picks against the fresh matches, in pick order. A code
+  // that no longer overlaps the skills (or lost its mapping) still gets its
+  // full profile — it just has no rank; the UI pins it as
+  // "No longer in your top 10". Only codes outside the occupation data
+  // entirely get career null, rendering as a removable bare-code note.
+  const pinned = await Promise.all(
+    [...new Set(body.pinnedCareerCodes ?? [])].map(async (code) => {
+      const index = allMatches.findIndex((match) => match.code === code);
+      return {
+        code,
+        rank: index >= 0 ? index + 1 : null,
+        career:
+          index >= 0
+            ? allMatches[index]
+            : await getSavedCareerMatch(code, uniqueSkills, alpha),
+      };
+    }),
+  );
+
+  return NextResponse.json({ results, hasMore, pinned }, { status: 200 });
 }
