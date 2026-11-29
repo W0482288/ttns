@@ -81,7 +81,7 @@ function CareerCard({
   pickNumber,
   canPickMore,
   onTogglePick,
-  pinned = false,
+  pinLine,
 }: {
   career: CareerMatch;
   rank: number;
@@ -90,10 +90,10 @@ function CareerCard({
   // False when 3 careers are already picked (so this box can't be checked).
   canPickMore: boolean;
   onTogglePick: (code: string) => void;
-  // True for a saved pick pinned from an earlier search: the rank line
-  // explains the carry-over instead of reading as one of the fresh
-  // recommendations.
-  pinned?: boolean;
+  // Set for a saved pick pinned from an earlier search: replaces the
+  // "Recommendation #N" line (an unranked pick reads as
+  // "No longer in your top 10", a ranked one as "Ranked #N ...").
+  pinLine?: string;
 }) {
   const selected = pickNumber !== null;
   const disabled = !selected && !canPickMore;
@@ -112,9 +112,7 @@ function CareerCard({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold text-primary dark:text-[var(--dm-brand-yellow)]">
-            {pinned
-              ? `Your saved pick · Ranked #${rank} with your current skills`
-              : `Recommendation #${rank}`}
+            {pinLine ?? `Recommendation #${rank}`}
           </p>
 
           <h2 className="mt-1 text-xl font-bold text-foreground">
@@ -720,7 +718,11 @@ export default function CareerResults({
                 pickNumber={topCareerCodes.indexOf(entry.code) + 1}
                 canPickMore={topCareerCodes.length < MAX_TOP_CAREERS}
                 onTogglePick={togglePick}
-                pinned
+                pinLine={
+                  entry.rank === null
+                    ? "Your saved pick · No longer in your top 10"
+                    : `Your saved pick · Ranked #${entry.rank} with your current skills`
+                }
               />
             ) : (
               <article
@@ -730,7 +732,7 @@ export default function CareerResults({
               >
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-primary dark:text-[var(--dm-brand-yellow)]">
-                    Your saved pick · No longer in the career data
+                    Your saved pick · No longer in your top 10
                   </p>
                   <p className="mt-1 font-bold">{titleFor(entry.code)}</p>
                   <p className="mt-1 text-sm text-foreground/70">

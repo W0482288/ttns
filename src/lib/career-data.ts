@@ -210,6 +210,55 @@ function buildRationale(
   );
 }
 
+// Build a result-shaped match for one occupation, even when it shares no
+// skills with the user's selection. matchCareers skips zero-overlap and
+// unmapped occupations, so a saved pick that no longer ranks (e.g. after a
+// skills change) isn't in the ranked list at all — but it must still pin
+// with its title and NOC instead of showing as a bare code. Returns null
+// only for codes that aren't in the occupation data at all.
+export async function getSavedCareerMatch(
+  code: string,
+  userSkills: string[],
+  alpha = 0.3,
+): Promise<CareerMatch | null> {
+  const career = careerList.find((item) => item.code === code);
+  if (!career) return null;
+
+  const mapping = mappingByCode.get(code);
+  const coverage = calculateCoverage(userSkills, mapping?.skills ?? []);
+  const wage = wageByCode.get(code);
+  const outlook = (await novaScotiaOutlookByCode()).get(code);
+
+  return {
+    code: career.code,
+    title: career.title,
+
+    // Zero when the caller needed this helper: some overlap would have put
+    // the occupation in the ranked list instead.
+    matchPercentage: hybridScoreFromCoverage(coverage, alpha),
+    careerSkillCoverage: coverage.careerSkillCoverage,
+    userSkillCoverage: coverage.userSkillCoverage,
+
+    requiredSkills: coverage.requiredSkills,
+    matchedSkills: coverage.matchedSkills,
+    missingSkills: coverage.missingSkills,
+
+    medianWage: wage?.medianWage ?? null,
+    isAnnual: wage?.isAnnual ?? null,
+    wageReferencePeriod: wage?.referencePeriod ?? null,
+
+    outlook: outlook?.outlook ?? null,
+    outlookRegion: outlook?.economicRegionName ?? null,
+    outlookReleaseDate: outlook?.releaseDate ?? null,
+
+    rationale: buildRationale(
+      coverage.matchedSkills,
+      userSkills.length,
+      coverage.requiredSkills.length,
+    ),
+  };
+}
+
 // Rank all occupations and return up to the requested number. Async only
 // for the 45 MB outlook dataset's lazy load; the matching itself stays in
 // one synchronous pass.

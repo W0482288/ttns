@@ -47,9 +47,11 @@ export interface MatchRequest {
   // arrives, add the field back with route validation.
 }
 
-// A saved pick ranked against the fresh matches. rank and career are null
-// when the code no longer exists in the career data (the dataset changes
-// between releases; the code still renders as a removable note).
+// A saved pick ranked against the fresh matches. rank is null when the code
+// no longer overlaps the current skills (or lost its skill mapping), so it
+// doesn't appear in the ranking even though the profile renders. career is
+// null only when the code isn't in the occupation data at all, rendering as
+// a removable bare-code note.
 export interface PinnedCareerMatch {
   code: string;
   rank: number | null;

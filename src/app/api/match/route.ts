@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import skills from "@/data/skills.json";
-import { matchCareers } from "@/lib/career-data";
+import { getSavedCareerMatch, matchCareers } from "@/lib/career-data";
 
 import type { MatchRequest } from "@/types/careers";
 
@@ -105,16 +105,23 @@ export async function POST(request: Request) {
   const hasMore = allMatches.length > limit;
 
   // Rank the saved picks against the fresh matches, in pick order. A code
-  // that's no longer in the career data gets rank/career null; the UI still
-  // pins it as a removable note.
-  const pinned = [...new Set(body.pinnedCareerCodes ?? [])].map((code) => {
-    const index = allMatches.findIndex((match) => match.code === code);
-    return {
-      code,
-      rank: index >= 0 ? index + 1 : null,
-      career: index >= 0 ? allMatches[index] : null,
-    };
-  });
+  // that no longer overlaps the skills (or lost its mapping) still gets its
+  // full profile — it just has no rank; the UI pins it as
+  // "No longer in your top 10". Only codes outside the occupation data
+  // entirely get career null, rendering as a removable bare-code note.
+  const pinned = await Promise.all(
+    [...new Set(body.pinnedCareerCodes ?? [])].map(async (code) => {
+      const index = allMatches.findIndex((match) => match.code === code);
+      return {
+        code,
+        rank: index >= 0 ? index + 1 : null,
+        career:
+          index >= 0
+            ? allMatches[index]
+            : await getSavedCareerMatch(code, uniqueSkills, alpha),
+      };
+    }),
+  );
 
   return NextResponse.json({ results, hasMore, pinned }, { status: 200 });
 }
