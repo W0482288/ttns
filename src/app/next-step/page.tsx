@@ -108,8 +108,10 @@ const pageLinkClass =
 // The light cards below the banner (Team 5's shared scale).
 const cardClass = CARD;
 
+// Skill chips inside the cards: soft-tinted pills (the same inner-tile rule
+// as TILE), not bordered pills — a border inside a card's border collides.
 const chipClass =
-  "max-w-full rounded-full border-2 border-foreground/50 px-3 py-1 break-words";
+  "max-w-full rounded-full bg-foreground/5 px-3 py-1.5 text-sm break-words dark:bg-white/5";
 
 // outline-solid: the Button's outline-none sets Tailwind's outline style to
 // none, which would leave outline-3 with no visible ring.
@@ -853,7 +855,7 @@ function OutlookCard({
             <p>We couldn&apos;t load the employment trends just now. Try reloading the page.</p>
           )}
           {summary.trends && (
-            <details className="rounded-lg border-2 border-foreground/30">
+            <details className="rounded-lg bg-foreground/5 dark:bg-white/5">
               <summary className="flex min-h-11 cursor-pointer items-center px-4 font-bold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-red dark:focus-visible:outline-[var(--dm-brand-yellow)]">
                 Employment trends from Job Bank
               </summary>
@@ -972,7 +974,9 @@ function CareerSkillsCard({
                 {shown.map(({ skill, alsoNeededBy }) => (
                   <li
                     key={skill}
-                    className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 rounded-lg border-2 border-foreground/30 px-3 py-2"
+                    // Inner tile: soft tint, not a border — like the other
+                    // in-card rows, so the card reads as one box.
+                    className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 rounded-lg bg-foreground/5 px-3 py-2 dark:bg-white/5"
                   >
                     {/* Reads and copies as "Decision Making, also listed by
                         7 …": the comma is hidden on screen, where the row's
