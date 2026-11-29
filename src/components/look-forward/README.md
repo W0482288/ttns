@@ -1,9 +1,12 @@
 # Team 5 — Look Forward
 
 Shows how a user's career matches would shift if they made one change, and
-a wage outlook for the career they pick.
+a wage outlook for the career they pick. The user's Top 3 career picks from
+/current-pathways pin into both path lists (`matchPicks` + `pinPicks` in
+projection-logic.ts; display only — a pick ranked #15 still shows with its
+real rank and a "Your pick #N" badge, here and after any scenario).
 
-Status as of 2026-11-26.
+Status as of 2026-11-29.
 
 ## Files
 

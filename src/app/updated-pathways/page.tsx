@@ -46,6 +46,9 @@ export default function UpdatedPathwaysPage() {
           <LookForward
             matches={matches}
             userSkills={userSkills}
+            // The user's Top 3 picks from /current-pathways, pinned into both
+            // lists so a pick ranked below the top 3 still shows.
+            careerPicks={journey.topCareerCodes}
             scenarios={scenarios}
             skillPicker={{
               skills: rankSkillsToLearn(matches, userSkills, skillsData),

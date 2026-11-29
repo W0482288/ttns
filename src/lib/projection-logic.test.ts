@@ -37,6 +37,9 @@ import {
 	projectOutcomes,
 	rankProjections,
 	scenarioKey,
+	matchPicks,
+	pinPicks,
+	projectedEntries,
 	STEPS_API_MAX_ITEMS,
 	STEPS_API_MAX_TEXT,
 	suggestSkillToGain,
@@ -1171,5 +1174,190 @@ describe("compatibility with Team 6's POST /api/steps", () => {
 		const [match] = toCareerMatches([outcome]);
 		assert.equal(match.rationale?.[0].length, MAX_STRING_LENGTH);
 		assert.ok(validate([match]).ok);
+	});
+});
+
+// Updated Pathways pins the user's Top 3 career picks into both path lists,
+// display only (no score or rank changes). matchPicks numbers them by the
+// position they were picked in; pinPicks tags rows in place or appends the
+// window cut from the full labeled pool.
+describe("matchPicks", () => {
+	it("numbers picks by the position they were picked in", () => {
+		assert.deepEqual(matchPicks(["12200", "13102"], MOCK_MATCHES).current, [
+			{ code: "12200", pickNumber: 1 },
+			{ code: "13102", pickNumber: 2 },
+		]);
+	});
+
+	it("a dropped pick doesn't renumber later ones", () => {
+		const split = matchPicks(["12200", "99999", "13102"], MOCK_MATCHES);
+		assert.deepEqual(split.current, [
+			{ code: "12200", pickNumber: 1 },
+			{ code: "13102", pickNumber: 3 },
+		]);
+		assert.deepEqual(split.stale, ["99999"]);
+	});
+
+	it("ignores duplicates, corrupt codes and over-long pick lists", () => {
+		const split = matchPicks(["12200", "12200", "abcde", "13102", "21230", "12201"], MOCK_MATCHES);
+		// The cap counts valid, distinct codes: duplicates and "abcde" don't
+		// burn a pick slot, so the fourth valid code is the cap's casualty and
+		// numbering stays contiguous over the kept picks.
+		assert.deepEqual(split.current, [
+			{ code: "12200", pickNumber: 1 },
+			{ code: "13102", pickNumber: 2 },
+			{ code: "21230", pickNumber: 3 },
+		]);
+	// The cap counts valid, distinct codes: duplicates and "abcde" don't
+	// burn a pick slot, so the fourth valid code is above the cap and is
+	// dropped entirely (beyond-cap picks can't exist, so it isn't "stale").
+	assert.deepEqual(split.stale, []);
+	});
+
+	it("handles undefined and empty picks", () => {
+		assert.deepEqual(matchPicks(undefined, MOCK_MATCHES), { current: [], stale: [] });
+		assert.deepEqual(matchPicks([], MOCK_MATCHES), { current: [], stale: [] });
+	});
+});
+
+// Today's display rows, exactly as look-forward.tsx's pathRows builds them:
+// every career with tie-aware ranks, best first (the window cut follows).
+function todayRows() {
+	const ranked = rankMatches(MOCK_MATCHES);
+	const labels = labelRanks(ranked);
+	return ranked.map((match, index) => ({
+		careerId: match.careerId,
+		...labels[index],
+		score: match.score,
+	}));
+}
+
+describe("pinPicks", () => {
+	it("tags a pick already in the window in place, and only once", () => {
+		const rows = todayRows();
+		const top = rows.filter((row) => row.rank <= 3);
+		const pinned = pinPicks(top, rows, [{ code: "12200", pickNumber: 2 }]);
+		const tagged = pinned.filter((row) => row.careerId === "12200");
+		assert.equal(tagged.length, 1);
+		assert.deepEqual(
+			{ pickNumber: tagged[0].pickNumber, rank: tagged[0].rank, tied: tagged[0].tied, score: tagged[0].score },
+			{ pickNumber: 2, rank: 2, tied: false, score: MOCK_MATCHES[1].score },
+		);
+		assert.deepEqual(pinned.length, top.length);
+	});
+
+	it("appends a pick below the window with its real full-list rank", () => {
+		const rows = todayRows();
+		const top = rows.filter((row) => row.rank <= 3);
+		// 12201 is today's #6: labels run 1, 2, 3, 3 (tied), 5, 6.
+		const pinned = pinPicks(top, rows, [{ code: "12201", pickNumber: 1 }]);
+		assert.deepEqual(pinned.length, top.length + 1);
+		const last = pinned[pinned.length - 1];
+		assert.deepEqual(
+			{ careerId: last.careerId, pickNumber: last.pickNumber, rank: last.rank, score: last.score },
+			{ careerId: "12201", pickNumber: 1, rank: 6, score: MOCK_MATCHES[5].score },
+		);
+		// rows[0] is untouched — pickWageCareer's score-#1 default depends on it.
+		assert.deepEqual(
+			{ careerId: pinned[0].careerId, pickNumber: pinned[0].pickNumber },
+			{ careerId: "12113", pickNumber: undefined },
+		);
+	});
+
+	it("appends several picks in rank order, keeping their pick numbers", () => {
+		const rows = todayRows();
+		const top = rows.filter((row) => row.rank <= 3);
+		const pinned = pinPicks(top, rows, [
+			{ code: "12201", pickNumber: 2 },
+			{ code: "21230", pickNumber: 1 },
+		]);
+		assert.deepEqual(
+			pinned.slice(top.length).map(({ careerId, pickNumber, rank }) => ({ careerId, pickNumber, rank })),
+			[
+				{ careerId: "21230", pickNumber: 1, rank: 5 },
+				{ careerId: "12201", pickNumber: 2, rank: 6 },
+			],
+		);
+	});
+
+	it("adds nothing beyond the badge with no picks", () => {
+		const rows = todayRows().filter((row) => row.rank <= 3);
+		assert.deepEqual(pinPicks(rows, rows, []), rows);
+	});
+
+	it("appends a score-0 pick instead of skipping it", () => {
+		const matches = [...MOCK_MATCHES, plain(0, "10005")];
+		const ranked = rankMatches(matches);
+		const labels = labelRanks(ranked);
+		const rows = ranked.map((match, index) => ({
+			careerId: match.careerId,
+			...labels[index],
+			score: match.score,
+		}));
+		const pinned = pinPicks(rows.filter((row) => row.rank <= 3), rows, [
+			{ code: "10005", pickNumber: 3 },
+		]);
+		const last = pinned[pinned.length - 1];
+		assert.deepEqual(
+			{ careerId: last.careerId, pickNumber: last.pickNumber, rank: last.rank, score: last.score },
+			{ careerId: "10005", pickNumber: 3, rank: 7, score: 0 },
+		);
+	});
+});
+
+describe("pinPicks with projections", () => {
+	it("a pick below the projected top 3 keeps its projected rank and today's", () => {
+		const outcomes = projectOutcomes(MOCK_MATCHES, gainOral, { userSkills: MOCK_USER_SKILLS });
+		const base = projectedPaths(MOCK_MATCHES, outcomes);
+		const pool = projectedEntries(MOCK_MATCHES, outcomes);
+		// The worst career under this scenario, whatever it is.
+		const below = pool[pool.length - 1];
+		const pinned = pinPicks(base, pool, [{ code: below.careerId, pickNumber: 3 }]);
+		const last = pinned[pinned.length - 1];
+		assert.deepEqual(
+			{
+				careerId: last.careerId,
+				pickNumber: last.pickNumber,
+				rank: last.rank,
+				tied: last.tied,
+				previousRank: last.previousRank,
+			},
+			{
+				careerId: below.careerId,
+				pickNumber: 3,
+				rank: below.rank,
+				tied: below.tied,
+				previousRank: below.previousRank,
+			},
+		);
+	});
+});
+
+describe("pickWageCareer with pinned rows appended", () => {
+	const pinRow = { careerId: "70005", score: 20, rank: 9, tied: false };
+
+	it("the default stays the score #1 when pinned rows are appended", () => {
+		const rows = rankMatches(MOCK_MATCHES).map((match, index) => ({
+			careerId: match.careerId,
+			score: match.score,
+			rank: index + 1,
+		}));
+		const withPin = [...rows, pinRow];
+		assert.deepEqual(pickWageCareer(withPin), { careerId: "12113" });
+	});
+
+	it("a clicked pinned row is shown, instead of falling back to the #1", () => {
+		// The append-only invariant: pins arrive at the END of the rows (see
+		// pinPicks); a pick code present in the rows is honored as selection.
+		assert.deepEqual(pickWageCareer([pinRow], undefined, "70005"), { careerId: "70005" });
+	});
+
+	it("an unlisted pick still falls back to the #1", () => {
+		const rows = rankMatches(MOCK_MATCHES).map((match, index) => ({
+			careerId: match.careerId,
+			score: match.score,
+			rank: index + 1,
+		}));
+		assert.deepEqual(pickWageCareer(rows, undefined, "70005"), { careerId: "12113" });
 	});
 });

@@ -67,6 +67,9 @@ export interface PathRow {
 	scoreShift?: number;
 	// Which new skills it uses, or why it moved.
 	detail?: string;
+	// The user's Top 3 pick number (1-based), when this career is one of the
+	// user's picks pinned in from /current-pathways (see pinPicks).
+	pickNumber?: number;
 }
 
 // FLIP: when the rows reorder (the change switched), each row starts where
@@ -158,6 +161,11 @@ export function PathList({
 										</>
 									)}
 								</span>
+								{row.pickNumber !== undefined && (
+									<span className="rounded-full bg-foreground/15 px-2.5 py-0.5 text-sm font-bold text-foreground">
+										Your pick #{row.pickNumber}
+									</span>
+								)}
 								{selected && (
 									<span className="rounded-full bg-card-blue px-3 py-0.5 text-sm font-bold text-white dark:bg-[var(--dm-brand-yellow)] dark:text-black">
 										Showing wage

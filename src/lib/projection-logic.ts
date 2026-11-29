@@ -6,7 +6,9 @@
 //   - Look Forward: projectOutcomes(current, scenario, options) for three
 //     scenarios (gain a skill, finish an education step, add experience),
 //     each with a score shift and a one-line reason. Plus ranking, wording
-//     helpers, default scenarios, and toCareerMatches for Team 6.
+//     helpers, default scenarios, and toCareerMatches for Team 6. The user's
+//     Top 3 career picks pin into both path lists (matchPicks + pinPicks,
+//     display only).
 //   - Tests: src/lib/projection-logic.test.ts (pnpm run test:projection).
 // Left
 //   - Import Team 4's DEFAULT_ALPHA once it is exported; MATCH_ALPHA mirrors
@@ -557,6 +559,18 @@ export interface PathEntry extends RankedProjection {
 	tied: boolean;
 }
 
+// Every projected career, best first, with tie-aware ranks and each one's
+// rank before the change. projectedPaths keeps only the top N plus today's
+// #1; the pinned Top 3 pick rows (see pinPicks) need the whole pool.
+export function projectedEntries(
+	current: readonly CareerMatch[],
+	projected: readonly ProjectedOutcome[],
+): PathEntry[] {
+	const ranked = rankProjections(current, projected, Number.POSITIVE_INFINITY);
+	const labels = labelRanks(ranked);
+	return ranked.map((outcome, index) => ({ ...outcome, ...labels[index] }));
+}
+
 // The projected top N with tie-aware ranks (every career sharing rank N
 // included, so a tie is never cut in half), plus today's #1 — with any
 // careers it is tied with — at its new rank when it has dropped below that,
@@ -567,9 +581,7 @@ export function projectedPaths(
 	projected: readonly ProjectedOutcome[],
 	limit: number = TOP_MATCH_COUNT,
 ): PathEntry[] {
-	const ranked = rankProjections(current, projected, Number.POSITIVE_INFINITY);
-	const labels = labelRanks(ranked);
-	const entries = ranked.map((outcome, index) => ({ ...outcome, ...labels[index] }));
+	const entries = projectedEntries(current, projected);
 	const todayTop = rankMatches(current)[0]?.careerId;
 	const top = entries.filter((entry) => entry.rank <= limit);
 	const leader = entries.find((entry) => entry.careerId === todayTop);
@@ -577,6 +589,78 @@ export function projectedPaths(
 	// A tied leader brings its whole tie group: everyone sharing its rank is
 	// already out of the top together.
 	return [...top, ...entries.filter((entry) => entry.rank === leader.rank)];
+}
+
+// The user's Top 3 career picks, from /current-pathways. (Team 4's
+// journey-progress.ts caps and dedupes these; the helpers below stay
+// defensive rather than importing it.)
+export interface CareerPick {
+	code: string;
+	// The position the user picked it in (1-based). Numbered by the ORIGINAL
+	// position, like /next-step's pick badges, so a dropped pick doesn't
+	// renumber later ones.
+	pickNumber: number;
+}
+
+// Split the user's Top 3 picks against the matches: current = present in the
+// matches (in pick order), stale = not. Mirrors career-summary.ts's
+// splitPicks output shape rather than importing it; that module is nine
+// hundred lines and lives in a different test project.
+export function matchPicks(
+	picks: readonly string[] | undefined,
+	matches: readonly { careerId: string }[],
+): { current: CareerPick[]; stale: string[] } {
+	const ids = new Set(matches.filter((m) => typeof m?.careerId === "string").map((m) => m.careerId));
+	const deduped: string[] = [];
+	for (const pick of Array.isArray(picks) ? picks : []) {
+		// NOC codes are five digits; anything else is corrupt journey data.
+		if (typeof pick === "string" && /^\d{5}$/.test(pick) && !deduped.includes(pick)) {
+			deduped.push(pick);
+		}
+	}
+	// A fifth saved pick can't exist (Team 4 caps at 3), but don't trust it.
+	const capped = deduped.slice(0, 3);
+	return {
+		current: capped
+			.map((code, index) => ({ code, pickNumber: index + 1 }))
+			.filter((pick) => ids.has(pick.code)),
+		stale: capped.filter((code) => !ids.has(code)),
+	};
+}
+
+// Add the user's picked picks to the display rows: a pick already in `rows`
+// is tagged in place (position, score, rank and tie label untouched); a pick
+// the window cut is appended from `pool` (the FULL labeled list) with its
+// real rank, the appended group ordered by rank. Display only: it never
+// changes a score or a rank. Rows must never be PREPENDED — pickWageCareer
+// and summaryWage take `rows[0]` as the score #1 and the wage card's default
+// follows it.
+export function pinPicks<
+	T extends { careerId: string; rank: number },
+>(
+	rows: readonly T[],
+	pool: readonly T[],
+	picks: readonly CareerPick[],
+): (T & { pickNumber?: number })[] {
+	if (picks.length === 0) return [...rows];
+	const numbers = new Map(picks.map((pick) => [pick.code, pick.pickNumber]));
+	// Tag rows in place; picks are deduped, so a code carries one badge.
+	const result = rows.map((row) => ({
+		...row,
+		pickNumber: numbers.get(row.careerId),
+	}));
+	// Picks the window cut: append their pool rows in rank order. A pick with
+	// no pool row (impossible today — pool is the full list of every ranked
+	// career) is quietly skipped rather than shown with a made-up rank.
+	const appended = pool.filter(
+		(row) => numbers.has(row.careerId) && !rows.some((r) => r.careerId === row.careerId),
+	);
+	result.push(
+		...appended
+			.map((row) => ({ ...row, pickNumber: numbers.get(row.careerId) }))
+			.sort((a, b) => a.rank - b.rank),
+	);
+	return result;
 }
 
 // The projected top N, each with its rank before and after the scenario.

@@ -16,8 +16,11 @@ import {
 	medianAnnualWage,
 	joinWords,
 	labelRanks,
+	matchPicks,
 	pickWageCareer,
+	pinPicks,
 	projectedPaths,
+	projectedEntries,
 	summaryWage,
 	projectOutcomes,
 	rankMatches,
@@ -43,6 +46,10 @@ export interface LookForwardProps {
 	matches: readonly ProjectableMatch[];
 	// Every skill the user has today; needed to project a new skill.
 	userSkills: readonly string[];
+	// The user's Top 3 career picks from /current-pathways, in pick order.
+	// Pinned into both lists (display only): a pick ranked below the top 3
+	// still shows, with its real rank and a "Your pick #N" badge.
+	careerPicks?: readonly string[];
 	// Overrides the three default scenarios.
 	scenarios?: readonly Scenario[];
 	// Adds Step 1: the user's skill picks with a "Change skills" dialog.
@@ -65,8 +72,11 @@ export interface LookForwardProps {
 	};
 }
 
-export function LookForward({ matches, userSkills, scenarios, skillPicker, choice }: LookForwardProps) {
+export function LookForward({ matches, userSkills, careerPicks, scenarios, skillPicker, choice }: LookForwardProps) {
 	const saved = choice?.saved;
+	// The user's Top 3 picks split against the matches: pinned rows come from
+	// `current`; `stale` renders the note under the lists.
+	const pickSplit = matchPicks(careerPicks, matches);
 	// Selection is stored by key, not index, so it can't silently point at a
 	// different scenario if the props change; a vanished one clears it.
 	const [selectedKey, setSelectedKey] = useState<string | null>(
@@ -120,16 +130,33 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 
 	function pathRows(next: Scenario | undefined): PathRow[] {
 		if (!next) {
-			// Today's top 3, with every career tied at #3 kept.
+			// Today's rows, every career tied at #N for the window cut kept.
 			const ranked = rankMatches(matches);
 			const labels = labelRanks(ranked);
-			return ranked
-				.map((match, index) => ({ careerId: match.careerId, ...labels[index], score: match.score }))
-				.filter((row) => row.rank <= TOP_MATCH_COUNT);
+			const all = ranked.map((match, index) => ({
+				careerId: match.careerId,
+				...labels[index],
+				score: match.score,
+			}));
+			// The window keeps today's top 3; the picks append below it with
+			// their real ranks (pinPicks never touches rows[0], so the wage
+			// card's score-#1 default is untouched).
+			return pinPicks(
+				all.filter((row) => row.rank <= TOP_MATCH_COUNT),
+				all,
+				pickSplit.current,
+			);
 		}
 		const outcomes = projectOutcomes(matches, next, { userSkills });
-		// Today's #1 stays listed even when it drops out of the top 3.
-		return projectedPaths(matches, outcomes).map((outcome) => ({
+		// Today's #1 stays listed even when it drops out of the top 3, and so
+		// do the picks (from projectedEntries's full pool), each with its
+		// projected rank, today's rank and a "Your pick #N" badge. Appended
+		// pins never take rows[0], so the wage card's defaults hold.
+		return pinPicks(
+			projectedPaths(matches, outcomes),
+			projectedEntries(matches, outcomes),
+			pickSplit.current,
+		).map((outcome) => ({
 			careerId: outcome.careerId,
 			rank: outcome.rank,
 			tied: outcome.tied,
@@ -138,6 +165,7 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 			previousScore: outcome.currentScore,
 			scoreShift: outcome.scoreShift,
 			detail: rowDetail(next, outcome.careerId, outcome.reason),
+			pickNumber: outcome.pickNumber,
 		}));
 	}
 
@@ -297,6 +325,18 @@ export function LookForward({ matches, userSkills, scenarios, skillPicker, choic
 						{/* Rows glide to their new rank when the change switches (motion
 						    allowed only; see PathList). */}
 						<PathList rows={rows} selectedId={wageCareer} onSelect={chooseCareer} />
+						{/* Plain note, OUTSIDE the list: it's not a pickable row, so
+						    it must not enter PathList's FLIP/aria bookkeeping. */}
+						{pickSplit.stale.length > 0 && (
+							<p className="text-sm text-foreground">
+								{pickSplit.stale.length === 1 ? "One" : pickSplit.stale.length}{" "}
+								of your Top 3 picks{" "}
+								{pickSplit.stale.length === 1 ? "is" : "are"} no longer in your
+								career matches, so Look Forward leaves{" "}
+								{pickSplit.stale.length === 1 ? "it" : "them"} out:{" "}
+								{joinWords(pickSplit.stale.map((code) => careerTitle(code)))}.
+							</p>
+						)}
 						{wageCareer && (
 							<WageProjectionCard
 								careerId={wageCareer}
