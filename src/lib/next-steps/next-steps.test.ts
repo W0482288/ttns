@@ -2,9 +2,16 @@
 // after compiling with tsc:  node --test <compiled>/next-steps.test.js
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
 import type { NextStep } from "@/types/outcomes";
+import type { CareerMatch as TeamFourMatch } from "@/types/careers";
+import type { buildStepsRequest as BuildStepsRequest } from "../profile-adapter";
 import { POST } from "../../app/api/steps/route";
+import { toStepsMatches } from "../match-adapter";
 import {
   generateNextSteps,
   loadEducationStepData,
@@ -71,6 +78,47 @@ function post(body: string): Promise<Response> {
 
 const VALID_BODY = JSON.stringify(request());
 
+// Simulated shape returned by Team 4's current /api/match, not a live result.
+function teamFourMatch(code: string, matchPercentage: number): TeamFourMatch {
+  return {
+    code,
+    title: "Simulated career",
+    matchPercentage,
+    careerSkillCoverage: 80,
+    userSkillCoverage: 80,
+    requiredSkills: ["Numeracy"],
+    matchedSkills: ["Numeracy"],
+    missingSkills: [],
+    medianWage: null,
+    isAnnual: null,
+    wageReferencePeriod: null,
+    outlook: null,
+    outlookRegion: null,
+    outlookReleaseDate: null,
+    rationale: "Simulated match",
+  };
+}
+
+// tsc leaves the integration adapter's @/ import unchanged in CommonJS.
+// Transpile the actual source for this test and resolve that one import to the
+// real match adapter, without changing another team's code or test runner.
+function loadProfileAdapter(): typeof BuildStepsRequest {
+  const source = readFileSync(join(process.cwd(), "src/lib/profile-adapter.ts"), "utf8");
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const exports: { buildStepsRequest?: typeof BuildStepsRequest } = {};
+  runInNewContext(code, {
+    exports,
+    require(specifier: string) {
+      if (specifier === "@/lib/match-adapter") return { toStepsMatches };
+      throw new Error(`Unexpected profile adapter import: ${specifier}`);
+    },
+  });
+  if (!exports.buildStepsRequest) throw new Error("Profile adapter export is missing.");
+  return exports.buildStepsRequest;
+}
+
 // ------------------------------------------------------- 1, 3, 15: empty/no match
 
 describe("empty and unsupported inputs", () => {
@@ -111,10 +159,25 @@ describe("education-step dataset loading", () => {
     assert.deepEqual(generateNextSteps(request(), { steps: [] }), []);
   });
 
-  it("the bundled education-steps.json loads and is empty", () => {
+  it("the bundled education-steps.json loads and is not empty", () => {
     const result = loadEducationStepData();
     assert.equal(result.ok, true);
-    assert.equal(result.ok && result.isEmpty, true);
+    assert.ok(result.ok && result.isEmpty === false);
+    assert.ok(result.ok && result.dataset.steps.length >= 10);
+    // Every career ID in the bundled dataset is a real NOC code (string form
+    // matches Team 4's matches), so recommendations can actually fire.
+    // Read from the project root: tsc's @/* alias does not apply at node's
+    // runtime, and the compiled test tree doesn't mirror src/data.
+    const mapping = JSON.parse(
+      readFileSync(join(process.cwd(), "src/data/skillToOccupation.json"), "utf8"),
+    ) as Array<{ code: string }>;
+    const careerIds = new Set(mapping.map((entry) => entry.code));
+    for (const step of result.ok ? result.dataset.steps : []) {
+      assert.ok(step.careerIds.length > 0, step.id);
+      for (const careerId of step.careerIds) {
+        assert.ok(careerIds.has(careerId), `${step.id}: ${careerId}`);
+      }
+    }
   });
 
   it("missing or mistyped `steps` is malformed, not empty", () => {
@@ -305,6 +368,166 @@ describe("request validation", () => {
   });
 });
 
+// ------------------------------------------------ cross-team contract boundary
+
+describe("cross-team integration contracts", () => {
+  it("passes a simulated saved journey through both existing adapters and the real dataset", async () => {
+    const buildStepsRequest = loadProfileAdapter();
+    const adapted = buildStepsRequest({
+      guestId: "guest-test-123",
+      selectedCareerCode: "12201",
+      savedMatches: [teamFourMatch("12201", 80), teamFourMatch("00010", 95)],
+      savedSkills: ["Numeracy"],
+      skillsComplete: true,
+      profile: {
+        personal: { firstName: "Example", lastName: "Person" },
+        skills: { primarySkill: "Writing", yearsOfExperience: "3" },
+        interests: { interest1: "Helping", interest2: "Building" },
+        education: { school: "School", degree: "Diploma" },
+      },
+    });
+    assert.ok(adapted);
+    assert.equal(adapted.profile.id, "guest-test-123");
+    assert.deepEqual(JSON.parse(JSON.stringify(adapted.matches.map((match) => match.careerId))), ["12201"]);
+    assert.deepEqual(JSON.parse(JSON.stringify(adapted.profile.skills)), [
+      { skillId: "label:Numeracy", label: "Numeracy" },
+    ]);
+    assert.deepEqual(JSON.parse(JSON.stringify(adapted.profile.interests)), [
+      { interestId: "free-text:Helping", label: "Helping" },
+      { interestId: "free-text:Building", label: "Building" },
+    ]);
+    assert.equal(adapted.profile.demographics, undefined);
+    assert.equal(validateNextStepsRequest(adapted).ok, true);
+    const response = await post(JSON.stringify(adapted));
+    assert.equal(response.status, 200);
+    const steps = ((await response.json()) as { steps: NextStep[] }).steps;
+    assert.ok(steps.some((step) => step.id === "learn-oral-comprehension"));
+    assert.equal(validateNextStepOutput(steps).ok, true);
+  });
+
+  it("keeps incomplete saved profile data empty and does not invent matches", () => {
+    const buildStepsRequest = loadProfileAdapter();
+    assert.equal(buildStepsRequest({}), null);
+    assert.equal(buildStepsRequest({ savedMatches: [teamFourMatch("00010", 80)] }), null);
+    const adapted = buildStepsRequest({ guestId: "guest-test", profile: {}, selectedCareerCode: "00010", savedMatches: [teamFourMatch("00010", 80)], savedSkills: ["Numeracy"] });
+    assert.ok(adapted);
+    assert.equal(adapted.matches[0].careerId, "00010");
+    assert.equal(adapted.profile.skills.length, 0);
+    assert.equal(adapted.profile.interests.length, 0);
+    assert.equal(adapted.profile.demographics, undefined);
+    assert.equal(validateNextStepsRequest(adapted).ok, true);
+  });
+
+  it("requires the selected career to be present in saved matches", () => {
+    const buildStepsRequest = loadProfileAdapter();
+    assert.equal(buildStepsRequest({ guestId: "guest-test", profile: {}, selectedCareerCode: "00010", savedMatches: [teamFourMatch("12201", 80)] }), null);
+  });
+
+  it("uses the real match adapter and bundled data to return recommendations", async () => {
+    const matches = toStepsMatches([teamFourMatch("12201", 80)]);
+    const profile = {
+      id: "provided-test-user",
+      skills: [{ skillId: "Numeracy", label: "Numeracy" }],
+      interests: [],
+    };
+    assert.deepEqual(matches, [{
+      careerId: "12201",
+      score: 80,
+      rationale: ["Simulated match"],
+    }]);
+    const response = await post(JSON.stringify({ matches, profile }));
+    assert.equal(response.status, 200);
+    const result = (await response.json()) as { steps: NextStep[] };
+    assert.ok(result.steps.some((step) => step.id === "learn-oral-comprehension"));
+    assert.ok(result.steps.some((step) => step.id === "refresh-resume"));
+    assert.equal(validateNextStepOutput(result.steps).ok, true);
+  });
+
+  it("preserves leading-zero IDs and returns an empty result for unsupported careers", async () => {
+    const matches = toStepsMatches([teamFourMatch("00010", 80)]);
+    assert.equal(matches[0].careerId, "00010");
+    const response = await post(JSON.stringify({
+      matches,
+      profile: { id: "provided-test-user", skills: [], interests: [] },
+    }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { steps: [] });
+  });
+
+  it("returns shared recommendations once for multiple converted matches", async () => {
+    const matches = toStepsMatches([
+      teamFourMatch("12201", 80),
+      teamFourMatch("12202", 70),
+    ]);
+    const response = await post(JSON.stringify({
+      matches,
+      profile: { id: "provided-test-user", skills: [], interests: [] },
+    }));
+    assert.equal(response.status, 200);
+    const steps = ((await response.json()) as { steps: NextStep[] }).steps;
+    assert.deepEqual(ids(steps), [
+      "volunteer-practice-project",
+      "refresh-resume",
+      "tell-your-network",
+    ]);
+    assert.equal(new Set(ids(steps)).size, steps.length);
+  });
+
+  it("accepts and sanitizes a simulated Team 4 match while preserving its string ID", () => {
+    // ScoredCareerMatch on origin/feature/matching-logic adds these two lists
+    // to the shared CareerMatch fields. Team 6 must not depend on those lists.
+    const result = validateNextStepsRequest({
+      matches: [{
+        careerId: "00010",
+        score: 83.5,
+        rationale: ["Example rationale"],
+        matchedSkills: ["Numeracy"],
+        missingSkills: ["Writing"],
+      }],
+      profile: { id: "provided-user-id", skills: [], interests: [] },
+    });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(result.value.matches, [{
+      careerId: "00010",
+      score: 83.5,
+      rationale: ["Example rationale"],
+    }]);
+    const data = dataset(record("s1", { careerIds: ["00010"] }));
+    assert.deepEqual(ids(generateNextSteps(result.value, data)), ["s1"]);
+    assert.deepEqual(
+      generateNextSteps({ ...result.value, matches: [{ careerId: "NOC_00010", score: 83.5 }] }, data),
+      [],
+    );
+  });
+
+  it("rejects the current stored profile shape with actionable required-field errors", async () => {
+    const response = await post(JSON.stringify({
+      matches: [{ careerId: "00010", score: 83.5 }],
+      profile: {
+        personal: { firstName: "Example", lastName: "User" },
+        skills: { primarySkill: "Numeracy", yearsOfExperience: "2" },
+        interests: { interest1: "Example", interest2: "Example" },
+        education: { school: "Example", degree: "Example" },
+      },
+    }));
+    assert.equal(response.status, 400);
+    const body = (await response.json()) as { error: string };
+    assert.match(body.error, /profile\.id is required/);
+    assert.match(body.error, /profile\.skills must be an array/);
+    assert.match(body.error, /profile\.interests must be an array/);
+  });
+
+  it("returns the existing API response for simulated Team 4 matches and a shared profile", async () => {
+    const response = await post(JSON.stringify({
+      matches: [{ careerId: "00010", score: 83.5, matchedSkills: ["Numeracy"], missingSkills: [] }],
+      profile: { id: "provided-user-id", skills: [], interests: [] },
+    }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { steps: [] });
+  });
+});
+
 // --------------------------------------------------------------- gap analysis
 
 describe("gap analysis", () => {
@@ -356,6 +579,29 @@ describe("gap analysis", () => {
     assert.deepEqual(generateNextSteps(withEdu(" bachelor "), dataset(step)), []);
     assert.deepEqual(generateNextSteps(withEdu(undefined), dataset(step)), []);
     assert.deepEqual(generateNextSteps(withEdu("   "), dataset(step)), []);
+  });
+
+  it("recommends when either evaluable gap condition is confirmed", () => {
+    const data = dataset(record("combined", {
+      closesGap: {
+        missingSkills: [{ skill: "Numeracy" }],
+        educationLevelNotIn: ["Bachelor"],
+      },
+    }));
+    const profile = { id: "u", skills: [], interests: [] };
+    assert.deepEqual(ids(generateNextSteps(request({
+      profile: { ...profile, demographics: { educationLevel: "Diploma" } },
+    }), data)), ["combined"]);
+    assert.deepEqual(generateNextSteps(request({
+      profile: { ...profile, demographics: { educationLevel: "Bachelor" } },
+    }), data), []);
+    assert.deepEqual(ids(generateNextSteps(request({
+      profile: {
+        ...profile,
+        skills: [{ skillId: "Writing", label: "Writing" }],
+        demographics: { educationLevel: "Bachelor" },
+      },
+    }), data)), ["combined"]);
   });
 
   it("supports all four categories", () => {
@@ -436,6 +682,19 @@ describe("deduplication", () => {
     assert.ok(out.indexOf("dup-1") < out.indexOf("after"));
   });
 
+  it("fails instead of returning an invalid order when deduplication creates a cycle", () => {
+    const data = dataset(
+      record("a1", { dedupeKey: "a", priority: 1, prerequisiteStepIds: ["b1"] }),
+      record("a2", { dedupeKey: "a", priority: 2 }),
+      record("b1", { dedupeKey: "b", priority: 2 }),
+      record("b2", { dedupeKey: "b", priority: 1, prerequisiteStepIds: ["a2"] }),
+    );
+    assert.throws(
+      () => generateNextSteps(request(), data),
+      /prerequisites form a cycle after deduplication/,
+    );
+  });
+
   it("output validation removes repeated ids", () => {
     const result = validateNextStepOutput([
       { id: "a", title: "A" },
@@ -478,6 +737,14 @@ describe("prioritization and determinism", () => {
       "a-generic", // priority 2
       "z-generic-hi", // no priority: last
     ]);
+  });
+
+  it("treats a filtered-out prerequisite as an ordering hint, not an eligibility rule", () => {
+    const data = dataset(
+      record("base", { careerIds: ["career-b"] }),
+      record("advanced", { prerequisiteStepIds: ["base"] }),
+    );
+    assert.deepEqual(ids(generateNextSteps(request(), data)), ["advanced"]);
   });
 
   it("10. output is identical for any input ordering and repeated runs", () => {
@@ -567,7 +834,7 @@ describe("output contract", () => {
 // ------------------------------------------------------------------ API route
 
 describe("POST /api/steps", () => {
-  it("valid request with empty bundled data returns 200 { steps: [] }", async () => {
+  it("valid request with no matching bundled records returns 200 { steps: [] }", async () => {
     const response = await post(VALID_BODY);
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { steps: [] });
@@ -583,8 +850,9 @@ describe("POST /api/steps", () => {
     for (const body of ["{not json", "", "undefined"]) {
       const response = await post(body);
       assert.equal(response.status, 400, body);
-      const json = (await response.json()) as { error: string };
+      const json = (await response.json()) as { error: string; image?: string };
       assert.equal(typeof json.error, "string");
+      assert.equal(json.image, "../../public/ttns-error.svg");
     }
   });
 
@@ -618,6 +886,24 @@ describe("POST /api/steps", () => {
     assert.deepEqual(ids(((await response.json()) as { steps: NextStep[] }).steps), ["s1"]);
   });
 
+  it("returns a generic 500 when deduplication creates a prerequisite cycle", async () => {
+    const data = dataset(
+      record("a1", { dedupeKey: "a", priority: 1, prerequisiteStepIds: ["b1"] }),
+      record("a2", { dedupeKey: "a", priority: 2 }),
+      record("b1", { dedupeKey: "b", priority: 2 }),
+      record("b2", { dedupeKey: "b", priority: 1, prerequisiteStepIds: ["a2"] }),
+    );
+    const response = await handleNextStepsRequest(
+      new Request("http://localhost/api/steps", { method: "POST", body: VALID_BODY }),
+      () => ({ ok: true, dataset: data, isEmpty: false }),
+    );
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), {
+      error: "Next steps could not be generated.",
+      image: "../../public/ttns-error.svg",
+    });
+  });
+
   it("8. malformed server-side data returns 500 without internal details", async () => {
     const malformed: DatasetLoadResult = parseEducationStepDataset({
       steps: [record("bad", { category: "secret-internal-detail" })],
@@ -629,7 +915,10 @@ describe("POST /api/steps", () => {
     );
     assert.equal(response.status, 500);
     const text = await response.text();
-    assert.deepEqual(JSON.parse(text), { error: "Next step data is currently unavailable." });
+    assert.deepEqual(JSON.parse(text), {
+      error: "Next step data is currently unavailable.",
+      image: "../../public/ttns-error.svg",
+    });
     assert.equal(text.includes("secret-internal-detail"), false);
   });
 
@@ -643,7 +932,10 @@ describe("POST /api/steps", () => {
     assert.equal(response.status, 500);
     const text = await response.text();
     assert.equal(text.includes("hunter2"), false);
-    assert.deepEqual(JSON.parse(text), { error: "Next steps could not be generated." });
+    assert.deepEqual(JSON.parse(text), {
+      error: "Next steps could not be generated.",
+      image: "../../public/ttns-error.svg",
+    });
   });
 
   it("invalid generated output returns 500", async () => {
