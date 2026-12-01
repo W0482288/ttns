@@ -14,6 +14,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { JourneyStepList } from "./journey-step-list";
+import { Logo } from "./logo";
 
 // Stepper-driven navigation: the wizard's steps (not the top bar) are the
 // real navigation, so the top bar stays brand + Home and the drawer mirrors
@@ -28,7 +29,7 @@ export function Header() {
     <header className="border-b bg-primary px-4 md:px-8 py-4 text-primary-foreground">
       <div className="max-w-7xl mx-auto flex items-center justify-between">
         <div className="font-bold text-xl">
-          <Link href="/" className="text-primary-foreground hover:no-underline">Take The Next Step</Link>
+          <Link href="/" className="text-primary-foreground hover:no-underline"><Logo  /></Link>
         </div>
         <nav aria-label="Primary" className="hidden md:block">
           <ul className="flex gap-6 text-sm font-medium">
