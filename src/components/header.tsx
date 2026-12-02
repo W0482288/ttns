@@ -102,7 +102,7 @@ export function Header() {
     >
       <div className="max-w-7xl mx-auto flex h-full w-full items-center justify-between gap-6">
         <div className="font-bold text-xl">
-          <Link href="/" className="inline-flex min-h-11 items-center text-primary-foreground hover:no-underline">Take The Next Step</Link>
+          <Link href="/" className="inline-flex min-h-11 max-h-11 items-center text-primary-foreground hover:no-underline"><Logo className="h-11 w-auto" /></Link>
         </div>
         <nav aria-label="Primary" className="hidden md:block">
           {/* Pill nav: padded hit targets (the app is a11y-focused) with a
